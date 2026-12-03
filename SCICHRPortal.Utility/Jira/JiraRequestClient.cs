@@ -23,8 +23,21 @@ public sealed class JiraRequestClient(HttpClient httpClient, IOptions<JiraSettin
     private static readonly string[] DateTimeFormats =
         ["yyyy-MM-dd'T'HH:mm:ss.FFFFFFFzzz", "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'"];
 
-    public async Task<JiraRequestPage> GetPageAsync(
-        JiraRequestType requestType, string? nextPageToken, CancellationToken cancellationToken)
+    public Task<JiraRequestPage> GetPageAsync(JiraRequestType requestType, string? nextPageToken,
+        CancellationToken cancellationToken) => GetPageAsync(requestType, nextPageToken, null, cancellationToken);
+
+    public Task<JiraRequestPage> GetAttendancePageAsync(JiraRequestType requestType, DateTime from, DateTime to,
+        string? nextPageToken, CancellationToken cancellationToken)
+    {
+        // Jira date literals are in the search user's zone. Allow a margin, then check exact Manila times locally.
+        var earlier = from.Date > DateTime.MinValue.AddDays(2) ? from.Date.AddDays(-2) : DateTime.MinValue;
+        var later = to.Date < DateTime.MaxValue.Date.AddDays(-2) ? to.Date.AddDays(2) : DateTime.MaxValue.Date;
+        var dateFilter = FormattableString.Invariant($""" AND cf[10090] < "{later:yyyy-MM-dd}" AND cf[10106] >= "{earlier:yyyy-MM-dd}" """);
+        return GetPageAsync(requestType, nextPageToken, dateFilter, cancellationToken);
+    }
+
+    private async Task<JiraRequestPage> GetPageAsync(JiraRequestType requestType, string? nextPageToken,
+        string? dateFilter, CancellationToken cancellationToken)
     {
         var apiToken = settings.Value.ApiToken?.Trim();
         if (string.IsNullOrWhiteSpace(apiToken))
@@ -41,7 +54,7 @@ public sealed class JiraRequestClient(HttpClient httpClient, IOptions<JiraSettin
 
         var query = new Dictionary<string, string?>
         {
-            ["jql"] = $"""project = HRSM AND "Request Type" = "{requestTypeName}" AND approvals = approved() AND status IN ("For HR Review", "Closed")""",
+            ["jql"] = $"""project = HRSM AND "Request Type" = "{requestTypeName}" AND approvals = approved() AND status IN ("For HR Review", "Closed")""" + dateFilter,
             ["fields"] = $"summary,status,{EmployeeNoField},{StartDateTimeField},{EndDateTimeField},{employeeNameFields}",
             ["maxResults"] = "50",
             ["nextPageToken"] = nextPageToken

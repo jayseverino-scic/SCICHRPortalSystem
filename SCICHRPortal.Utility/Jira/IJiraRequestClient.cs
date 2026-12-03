@@ -3,6 +3,8 @@ namespace SCICHRPortal.Utility.Jira;
 public interface IJiraRequestClient
 {
     Task<JiraRequestPage> GetPageAsync(JiraRequestType requestType, string? nextPageToken, CancellationToken cancellationToken);
+    Task<JiraRequestPage> GetAttendancePageAsync(JiraRequestType requestType, DateTime from, DateTime to,
+        string? nextPageToken, CancellationToken cancellationToken);
 }
 
 public enum JiraRequestType

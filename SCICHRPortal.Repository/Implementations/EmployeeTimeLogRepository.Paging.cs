@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using SCICHRPortal.Data.DTOs;
@@ -8,6 +9,9 @@ namespace SCICHRPortal.Repository.Implementations;
 
 public partial class EmployeeTimeLogRepository
 {
+    private static readonly string OvertimeRequestMatch =
+        JsonSerializer.Serialize(new[] { new { Kind = AttendanceRequestKind.Overtime } });
+
     public async Task<EmployeeTimeLogPage> GetPageAsync(EmployeeTimeLogPageQuery request, CancellationToken cancellationToken = default)
     {
         if (!request.IsValid()) throw new ArgumentException("Invalid time log page query.", nameof(request));
@@ -72,6 +76,8 @@ public partial class EmployeeTimeLogRepository
                 IsNoShift = e.IsNoShift, IsNoBreak = e.IsNoBreak, ProjectTimeIn = e.ProjectTimeIn,
                 ProjectTimeOut = e.ProjectTimeOut, DeviceTimeIn = e.DeviceTimeIn, DeviceTimeOut = e.DeviceTimeOut,
                 SystemRemarks = e.SystemRemarks, CreatedAt = e.CreatedAt, IsOB = e.IsOB,
+                HasOvertimeRequest = e.AttendanceRequestData != null &&
+                    EF.Functions.JsonContains(e.AttendanceRequestData, OvertimeRequestMatch),
                 HasAttachment = e.Attachment != null, Version = e.Version,
                 CommentPreview = e.Comment == null ? null : e.Comment.Length > 120 ? e.Comment.Substring(0, 120) + "…" : e.Comment
             }).ToListAsync(cancellationToken);

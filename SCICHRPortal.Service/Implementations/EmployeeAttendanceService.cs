@@ -102,9 +102,10 @@ namespace SCICHRPortal.Service.Implementations
 
             foreach (var attendance in attendances)
             {
-                var shift = await GetHistoricalShiftAsync(attendance.TimeIn, periods, definitions);
-                var isRestDay = IsRestDay(attendance.TimeIn, shift, days);
-                var isHoliday = holidays.Any(holiday => holiday.HolidayDate!.Value.Day == attendance.TimeIn.Day);
+                var workDate = attendance.TimeIn ?? attendance.ShiftStart;
+                var shift = await GetHistoricalShiftAsync(workDate, periods, definitions);
+                var isRestDay = IsRestDay(workDate, shift, days);
+                var isHoliday = holidays.Any(holiday => holiday.HolidayDate!.Value.Day == workDate.Day);
 
                 AddAttendanceTotals(summary, attendance, isHoliday, isRestDay);
             }
@@ -151,8 +152,11 @@ namespace SCICHRPortal.Service.Implementations
             summary.ShiftTotalHours += attendance.ShiftHours;
             summary.RegularTotalHours += attendance.RegularHour;
             summary.TotalLoggedHours += attendance.TotalLoggedHours;
-            summary.ShiftLateTotalMinutes += attendance.ShiftLate;
-            summary.ShiftUndertimeTotalMinutes += attendance.ShiftUndertime;
+            summary.ShiftLateTotalMinutes += attendance.ShiftLate.GetValueOrDefault();
+            summary.ShiftUndertimeTotalMinutes += attendance.ShiftUndertime.GetValueOrDefault();
+            summary.OfficialBusinessTotalHours += attendance.OfficialBusinessHours;
+            summary.LeaveTotalHours += attendance.LeaveHours;
+            summary.UncoveredTotalHours += attendance.UncoveredHours;
             summary.OvertimeTotalHours += attendance.ApprovedOT ? attendance.OTHours : 0;
             summary.NightDifferentialTotalHours += attendance.NDHours;
             summary.HolidayTotalHours += attendance.ApprovedHoliday && isHoliday ? attendance.RegularHour : 0;

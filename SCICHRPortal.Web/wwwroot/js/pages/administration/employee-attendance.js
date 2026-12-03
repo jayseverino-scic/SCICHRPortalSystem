@@ -46,7 +46,7 @@
     function updateControls() {
         const editable = canEditGrid();
         const filter = readFilter();
-        const hasRows = dataTable.rows().count() > 0;
+        const hasRows = dataTable.rows().data().toArray().some(row => row.timeLogId > 0);
         $compute.prop('disabled', !editable || approvalEdits.size === 0);
         $reimport.prop('disabled', !canReimport(filter));
         $form.find('input, select, button').prop('disabled', saving);
@@ -126,10 +126,19 @@
             data: field,
             width: '50px',
             className: 'dt-center',
-            render: (checked, type) => type === 'display'
-                ? `<input type="checkbox" class="approval-check" data-column="${field}" aria-label="Approve ${title}"${checked ? ' checked' : ''}>`
-                : checked,
+            render: (checked, type, row) => {
+                if (type !== 'display') return checked;
+                if (!row.timeLogId) return '–';
+                return `<input type="checkbox" class="approval-check" data-column="${field}" aria-label="Approve ${title}"${checked ? ' checked' : ''}>`;
+            },
             orderable: false
+        };
+    }
+
+    function hoursColumn(title, data) {
+        return {
+            title, data, className: 'dt-center', orderable: false,
+            render: value => value == null ? '–' : _numberHelper.formatCommaSeperator(value)
         };
     }
 
@@ -251,31 +260,19 @@
                     return _numberHelper.formatCommaSeperator(data);
                 }
             },
+            hoursColumn('Late (min)', 'shiftLate'),
+            hoursColumn('Undertime (min)', 'shiftUndertime'),
+            hoursColumn('OB Hours', 'officialBusinessHours'),
+            hoursColumn('Leave Hours', 'leaveHours'),
+            hoursColumn('Uncovered Hours', 'uncoveredHours'),
             {
-                title: "Late",
-                data: "shiftLate",
+                title: 'Overtime Status',
+                data: 'approvedOT',
                 className: 'dt-center',
-                orderable: false,
-                render: (data, type, row) => {
-                    if (data === 0) {
-                        return '0';
-                    }
-                    return _numberHelper.formatCommaSeperator(data);
-                }
+                render: (approved, type, row) => approved
+                    ? (row.filedOvertimeRequestCount > 0 ? 'Approved' : 'Previously approved')
+                    : (row.filedOvertimeRequestCount > 0 ? 'Filed' : '–')
             },
-            {
-                title: "Undertime",
-                data: "shiftUndertime",
-                className: 'dt-center',
-                orderable: false,
-                render: (data, type, row) => {
-                    if (data === 0) {
-                        return '0';
-                    }
-                    return _numberHelper.formatCommaSeperator(data);
-                }
-            },
-            approvalColumn("Overtime", "approvedOT"),
             {
                 title: "Overtime Hours",
                 data: "otHours",
@@ -328,7 +325,7 @@
 
     async function readActionError(response, fallback) {
         if (response.status === 403) return 'You do not have access to perform this action.';
-        if (![400, 404, 409].includes(response.status)) return fallback;
+        if (![400, 404, 409, 503].includes(response.status)) return fallback;
 
         const body = await response.text();
         try {
@@ -340,7 +337,7 @@
     }
 
     function updateApproval(row, column, checked) {
-        if (row[column] === checked) return false;
+        if (!row?.timeLogId || row[column] === checked) return false;
 
         const original = approvalEdits.get(row) ?? {};
         if (!Object.hasOwn(original, column)) original[column] = row[column];
@@ -363,7 +360,7 @@
         }));
         saving = true;
         updateControls();
-        showResult('Computing attendance…', 'info');
+        showResult('Saving attendance approvals…', 'info');
         const failure = 'Could not compute attendance. Try again.';
 
         try {
@@ -408,7 +405,7 @@
             }
 
             const result = await response.json();
-            showResult('Saved ' + result.savedCount + ' attendance records. Skipped ' + result.skippedCount + ' time logs.',
+            showResult('Saved ' + result.savedCount + ' attendance records. Skipped ' + result.skippedCount + ' records.',
                 result.skippedCount > 0 ? 'warning' : 'success');
             loadedFilter = null;
             await loadAttendance(filter);
@@ -438,7 +435,7 @@
         function updateApprovalHeaders() {
             $headers.each(function () {
                 const column = this.dataset.column;
-                const rows = dataTable.rows().data().toArray();
+                const rows = dataTable.rows().data().toArray().filter(row => row.timeLogId > 0);
                 const checked = rows.filter(row => row[column]).length;
                 this.checked = rows.length > 0 && checked === rows.length;
                 this.indeterminate = checked > 0 && checked < rows.length;

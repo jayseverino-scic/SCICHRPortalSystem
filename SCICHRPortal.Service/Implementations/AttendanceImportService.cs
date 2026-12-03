@@ -115,7 +115,8 @@ public sealed class AttendanceImportService(
         }
         if (errors.Count > 0) return new(0, 0, errors);
         cancellationToken.ThrowIfCancellationRequested();
-        var summary = await timeLogs.ImportAsync(sessions, actor, audit);
-        return new(summary.Imported, summary.Skipped, []);
+        var summary = await timeLogs.ImportAsync(sessions, actor, audit, cancellationToken);
+        return new(summary.Imported, summary.Skipped, [],
+            RequestMatchesPending: summary.Imported > 0 && sessions.Any(log => log.AttendanceRequestsPending == true));
     }
 }

@@ -129,12 +129,14 @@ namespace SCICHRPortal.Repository.Implementations
         public async Task InsertAsync(EmployeeTimeLog entity)
         {
             await using var transaction = await Context.Database.BeginTransactionAsync();
+            await LockAttendanceDatesAsync([entity]);
             await Context.EmployeeTimeLog!.AddAsync(entity);
             await Context.SaveChangesAsync();
             await transaction.CommitAsync();
         }
 
-        public async Task<(int Imported, int Skipped)> ImportAsync(IReadOnlyList<EmployeeTimeLog> rows, ImportAudit? audit = null)
+        public async Task<(int Imported, int Skipped)> ImportAsync(IReadOnlyList<EmployeeTimeLog> rows,
+            Func<EmployeeTimeLog, EmployeeTimeLog, bool> completePartial, ImportAudit? audit = null)
         {
             if (rows.Count == 0) return (0, 0);
 
@@ -151,35 +153,39 @@ namespace SCICHRPortal.Repository.Implementations
                 try
                 {
                     await using var transaction = await Context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
-                    var existing = await Context.EmployeeTimeLog.AsNoTracking()
+                    await LockAttendanceDatesAsync(rows);
+                    var existing = await Context.EmployeeTimeLog
                         .Where(row => !row.Deleted && employeeIds.Contains(row.EmployeeId)
                             && row.DateIn >= firstDate && row.DateIn < endExclusive)
-                        .Select(row => new EmployeeTimeLog
-                        {
-                            EmployeeId = row.EmployeeId, DateIn = row.DateIn, DateOut = row.DateOut,
-                            TimeIn = row.TimeIn, TimeOut = row.TimeOut, ShiftStart = row.ShiftStart,
-                            ShiftEnd = row.ShiftEnd, SystemRemarks = row.SystemRemarks
-                        })
+                        .OrderBy(row => row.TimeLogId)
                         .ToListAsync();
+                    var completed = 0;
                     var byEmployee = existing.ToLookup(row => row.EmployeeId);
                     foreach (var group in rows.GroupBy(row => row.EmployeeId))
                     {
                         var known = byEmployee[group.Key].ToList();
                         foreach (var row in group)
                         {
-                            if (known.Any(saved => MatchesImportedSession(saved, row))) continue;
+                            var saved = known.FirstOrDefault(record => MatchesImportedSession(record, row));
+                            if (saved != null)
+                            {
+                                if (completePartial(saved, row) && saved.TimeLogId > 0)
+                                    completed++;
+                                continue;
+                            }
                             pending.Add(row);
                             known.Add(row);
                         }
                     }
 
-                    if (pending.Count == 0) return (0, rows.Count);
+                    if (pending.Count == 0 && completed == 0) return (0, rows.Count);
 
                     Context.EmployeeTimeLog.AddRange(pending);
                     if (audit is null) await Context.SaveChangesAsync();
                     else await Context.SaveChangesAsync(audit);
                     await transaction.CommitAsync();
-                    return (pending.Count, rows.Count - pending.Count);
+                    var imported = pending.Count + completed;
+                    return (imported, rows.Count - imported);
                 }
                 catch (Exception exception)
                 {
@@ -206,22 +212,55 @@ namespace SCICHRPortal.Repository.Implementations
                     || (saved.TimeIn < incoming.TimeOut && incoming.TimeIn < saved.TimeOut));
         }
 
-        public async Task<bool> UpdateAsync(EmployeeTimeLog employeeTimeLog)
+        public async Task<bool> UpdateAsync(EmployeeTimeLog employeeTimeLog, bool replaceRequestMatches = false)
         {
-            var record = await Context.EmployeeTimeLog.SingleOrDefaultAsync(e => e.TimeLogId == employeeTimeLog.TimeLogId && !e.Deleted);
-            if (record is null)
+            await using var transaction = await Context.Database.BeginTransactionAsync();
+            var original = await Context.EmployeeTimeLog.AsNoTracking()
+                .Where(row => row.TimeLogId == employeeTimeLog.TimeLogId && !row.Deleted)
+                .Select(row => new EmployeeTimeLog { EmployeeId = row.EmployeeId, DateIn = row.DateIn })
+                .SingleOrDefaultAsync();
+            if (original is null)
                 return false;
 
+            await LockAttendanceDatesAsync([original, employeeTimeLog]);
+            var record = await Context.EmployeeTimeLog.SingleOrDefaultAsync(row =>
+                row.TimeLogId == employeeTimeLog.TimeLogId && !row.Deleted);
+            if (record is null)
+                return false;
+            if (record.Version != employeeTimeLog.Version - 1)
+                throw new DbUpdateConcurrencyException("The time log changed before the update.");
+
+            if (!replaceRequestMatches)
+            {
+                employeeTimeLog.AttendanceRequestData = record.AttendanceRequestData;
+                employeeTimeLog.AttendanceRequestsPending = record.AttendanceRequestsPending;
+            }
             Context.Entry(record).CurrentValues.SetValues(employeeTimeLog);
             Context.Entry(record).Property(e => e.Version).OriginalValue = employeeTimeLog.Version - 1;
             if (employeeTimeLog.Attachment is { TimeLogAttachmentId: 0 } attachment)
                 Context.TimeLogAttachment.Add(attachment);
             // The record, its comment, attachment and existing audit trail commit together.
-            await using var transaction = await Context.Database.BeginTransactionAsync();
             await Context.SaveChangesAsync();
             await transaction.CommitAsync();
             return true;
         }
+        private async Task LockAttendanceDatesAsync(IReadOnlyList<EmployeeTimeLog> logs)
+        {
+            var employeeIds = logs.Select(log => log.EmployeeId).Distinct().ToArray();
+            var projects = await Context.Employee.AsNoTracking()
+                .Where(row => employeeIds.Contains(row.EmployeeId) && !row.Deleted && row.ProjectId.HasValue)
+                .ToDictionaryAsync(row => row.EmployeeId, row => row.ProjectId.GetValueOrDefault());
+
+            var dates = logs.Where(log => log.DateIn.HasValue && projects.ContainsKey(log.EmployeeId))
+                .Select(log => (ProjectId: projects[log.EmployeeId], Date: DateOnly.FromDateTime(log.DateIn.GetValueOrDefault())))
+                .Distinct().OrderBy(key => key.ProjectId).ThenBy(key => key.Date).ToArray();
+            foreach (var projectId in dates.Select(key => key.ProjectId).Distinct())
+                await Context.LockAttendanceProjectAsync(projectId);
+
+            foreach (var (projectId, date) in dates)
+                await Context.LockAttendanceDateAsync(projectId, date);
+        }
+
         public async Task<IEnumerable<EmployeeTimeLog>> FilterByProjectAndDateRange(DateTime? startDate, DateTime? endDate, string? projectName)
         {
             var query = Context.EmployeeTimeLog!

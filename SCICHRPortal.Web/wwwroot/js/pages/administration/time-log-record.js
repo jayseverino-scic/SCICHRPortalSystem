@@ -8,7 +8,7 @@
         return new Set(isProtected(record) ? fields.map(key).filter(name => present(record[name])) : []);
     }
     function payload(record, values) {
-        const data = { EmployeeId: Number(values.EmployeeId), IsOB: !!values.IsOB };
+        const data = { EmployeeId: Number(values.EmployeeId) };
         for (const field of fields.slice(1)) data[field] = present(values[field]) ? values[field] : null;
         if (!record) data.DateOut = data.DateOut || data.DateIn;
         for (const side of ['In', 'Out']) {

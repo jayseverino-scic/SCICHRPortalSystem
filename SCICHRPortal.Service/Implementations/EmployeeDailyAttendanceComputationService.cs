@@ -1,12 +1,14 @@
+using System.Text.Json;
 using SCICHRPortal.Data.DTOs;
 using SCICHRPortal.Data.Entities;
+using SCICHRPortal.Data.Entities.Metadatas;
 using SCICHRPortal.Repository.Interfaces;
 using SCICHRPortal.Service.Interfaces;
 
 namespace SCICHRPortal.Service.Implementations;
 
-public sealed class EmployeeDailyAttendanceComputationService(IEmployeeDailyAttendanceComputationRepository repository)
-    : IEmployeeDailyAttendanceComputationService
+public sealed class EmployeeDailyAttendanceComputationService(IEmployeeDailyAttendanceComputationRepository repository,
+    IAttendanceRequestService requests) : IEmployeeDailyAttendanceComputationService
 {
     public Task<EmployeeDailyAttendanceComputationPage> GetPageAsync(DateOnly attendanceDate, int projectId, int draw,
         int start, int length, CancellationToken cancellationToken) =>
@@ -15,225 +17,380 @@ public sealed class EmployeeDailyAttendanceComputationService(IEmployeeDailyAtte
     public async Task<IReadOnlyList<EmployeeAttendanceDailyRow>> GetComputeRowsAsync(int projectId,
         DateOnly attendanceDate, CancellationToken cancellationToken)
     {
-        var source = await repository.GetComputeSourceAsync(projectId, attendanceDate, cancellationToken);
-        var (batch, approvals) = Compute(projectId, attendanceDate, source, cancellationToken);
-        var logsById = source.TimeLogs.ToDictionary(log => log.TimeLogId);
-        return batch.Rows.Select(row => ToDailyRow(row, logsById[row.TimeLogId],
-            approvals.GetValueOrDefault(row.TimeLogId)?.EmployeeAttendanceId ?? 0)).ToList();
+        var refresh = await requests.GetRefreshAsync(projectId, attendanceDate, cancellationToken);
+        if (refresh is null)
+            return [];
+
+        var sources = new Dictionary<DateOnly, DailyAttendanceComputationSource>();
+        for (var date = refresh.FirstDate; date <= refresh.LastDate; date = date.AddDays(1))
+            sources.Add(date, await repository.GetComputeSourceAsync(projectId, date, cancellationToken));
+
+        var batch = Compute(sources, refresh.Requests, updateLinks: false, cancellationToken)[attendanceDate];
+        var source = sources[attendanceDate];
+        var approvals = GetLatestApprovals(source.Approvals);
+        var employees = source.Employees.ToDictionary(employee => employee.EmployeeId);
+        return batch.Rows.Select(row => ToDailyRow(row, employees[row.EmployeeId],
+            row.TimeLogId is { } id ? approvals.GetValueOrDefault(id)?.EmployeeAttendanceId ?? 0 : 0)).ToArray();
     }
 
-    private static EmployeeAttendanceDailyRow ToDailyRow(EmployeeDailyAttendanceComputation attendance, EmployeeTimeLog log, int employeeAttendanceId)
+    private static EmployeeAttendanceDailyRow ToDailyRow(EmployeeDailyAttendanceComputation row,
+        Employee employee, int employeeAttendanceId) => new()
     {
-        return new EmployeeAttendanceDailyRow
-        {
-            EmployeeAttendanceId = employeeAttendanceId,
-            TimeLogId = attendance.TimeLogId,
-            EmployeeId = attendance.EmployeeId,
-            EmployeeName = $"{log.Employee?.LastName}, {log.Employee?.FirstName}",
-            ProjectName = log.Employee?.Project?.Name,
-            TimeIn = attendance.TimeIn,
-            TimeOut = attendance.TimeOut,
-            ShiftStart = attendance.ShiftStart,
-            ShiftEnd = attendance.ShiftEnd,
-            IsFlexibleShift = attendance.IsFlexibleShift,
-            IsNoShift = attendance.IsNoShift,
-            IsNoBreak = attendance.IsNoBreak,
-            ShiftHours = attendance.ShiftHours,
-            RegularHour = attendance.RegularHour,
-            TotalLoggedHours = attendance.TotalLoggedHours,
-            ApprovedOT = attendance.ApprovedOT,
-            OTHours = attendance.OTHours,
-            NDHours = attendance.NDHours,
-            ShiftUndertime = attendance.ShiftUndertime,
-            ShiftLate = attendance.ShiftLate,
-            ApprovedHoliday = attendance.ApprovedHoliday,
-            ApprovedHolidayOT = attendance.ApprovedHolidayOT,
-            ApprovedSPHoliday = attendance.ApprovedSPHoliday,
-            ApprovedSPHolidayOT = attendance.ApprovedSPHolidayOT,
-            ApprovedRestDay = attendance.ApprovedRestDay,
-            ApprovedRestDayOT = attendance.ApprovedRestDayOT,
-            Department = log.Employee?.Department is { Deleted: false } department ? department.DepartmentName : null
-        };
-    }
+        EmployeeAttendanceId = employeeAttendanceId,
+        TimeLogId = row.TimeLogId,
+        EmployeeId = row.EmployeeId,
+        EmployeeName = $"{employee.LastName}, {employee.FirstName}",
+        ProjectName = employee.Project?.Name,
+        TimeIn = row.TimeIn,
+        TimeOut = row.TimeOut,
+        ShiftStart = row.ShiftStart,
+        ShiftEnd = row.ShiftEnd,
+        IsFlexibleShift = row.IsFlexibleShift,
+        IsNoShift = row.IsNoShift,
+        IsNoBreak = row.IsNoBreak,
+        ShiftHours = row.ShiftHours,
+        RegularHour = row.RegularHour,
+        TotalLoggedHours = row.TotalLoggedHours,
+        ApprovedOT = row.ApprovedOT,
+        OTHours = row.OTHours,
+        NDHours = row.NDHours,
+        ShiftUndertime = row.ShiftUndertime,
+        ShiftLate = row.ShiftLate,
+        OfficialBusinessHours = row.OfficialBusinessHours,
+        LeaveHours = row.LeaveHours,
+        UncoveredHours = row.UncoveredHours,
+        FiledOvertimeRequestCount = row.FiledOvertimeRequestCount,
+        ApprovedHoliday = row.ApprovedHoliday,
+        ApprovedHolidayOT = row.ApprovedHolidayOT,
+        ApprovedSPHoliday = row.ApprovedSPHoliday,
+        ApprovedSPHolidayOT = row.ApprovedSPHolidayOT,
+        ApprovedRestDay = row.ApprovedRestDay,
+        ApprovedRestDayOT = row.ApprovedRestDayOT,
+        Department = employee.Department is { Deleted: false } department ? department.DepartmentName : null
+    };
 
     public Task<bool> SaveApprovalEditsAsync(DateOnly attendanceDate, IReadOnlyList<AttendanceApprovalEdit> edits,
         ImportAudit audit, CancellationToken cancellationToken) =>
-        repository.SaveApprovalEditsAsync(attendanceDate, edits, audit,
-            (projectId, source, projectEdits) => ComputeApprovalEdits(projectId, attendanceDate, source, projectEdits,
-                cancellationToken), cancellationToken);
+        repository.SaveApprovalEditsAsync(attendanceDate, edits, audit, ApplyApprovalEdits, cancellationToken);
 
-    private static DailyAttendanceApprovalBatch? ComputeApprovalEdits(int projectId, DateOnly attendanceDate,
-        DailyAttendanceComputationSource source, IReadOnlyList<AttendanceApprovalEdit> edits,
-        CancellationToken cancellationToken)
+    private static DailyAttendanceApprovalBatch ApplyApprovalEdits(
+        IReadOnlyDictionary<int, EmployeeDailyAttendanceComputation> saved, IReadOnlyList<EmployeeAttendance> reviews,
+        IReadOnlyList<AttendanceApprovalEdit> edits)
     {
-        var currentApprovals = GetLatestApprovals(source.Approvals);
-        var overrides = edits.ToDictionary(edit => edit.TimeLogId,
-            edit => ApplyApprovalEdit(edit, currentApprovals.GetValueOrDefault(edit.TimeLogId)));
-        var updatedSource = source with
+        var current = GetLatestApprovals(reviews);
+        var approvals = new List<EmployeeAttendance>(edits.Count);
+        var rows = new List<EmployeeDailyAttendanceComputation>(edits.Count);
+        foreach (var edit in edits)
         {
-            Approvals = source.Approvals.Where(approval => !overrides.ContainsKey(approval.TimeLogId))
-                .Concat(overrides.Values).ToArray()
-        };
-        var (batch, _) = Compute(projectId, attendanceDate, updatedSource, cancellationToken);
-        var editedRows = batch.Rows.Where(row => overrides.ContainsKey(row.TimeLogId)).ToArray();
-        if (editedRows.Length != edits.Count)
-            return null;
-
-        foreach (var row in editedRows)
-        {
-            var approval = overrides[row.TimeLogId];
-            approval.EmployeeId = row.EmployeeId;
-            approval.TimeIn = row.TimeIn;
-            approval.TimeOut = row.TimeOut;
-            approval.ShiftStart = row.ShiftStart;
-            approval.ShiftEnd = row.ShiftEnd;
-            approval.IsFlexibleShift = row.IsFlexibleShift;
-            approval.IsNoShift = row.IsNoShift;
-            approval.IsNoBreak = row.IsNoBreak;
-            approval.ShiftHours = row.ShiftHours;
-            approval.RegularHour = row.RegularHour;
-            approval.TotalLoggedHours = row.TotalLoggedHours;
-            approval.OTHours = row.OTHours;
-            approval.NDHours = row.NDHours;
-            approval.ShiftLate = row.ShiftLate;
-            approval.ShiftUndertime = row.ShiftUndertime;
+            var row = saved[edit.TimeLogId];
+            var review = current.GetValueOrDefault(edit.TimeLogId);
+            row.ApprovedHoliday = edit.ApprovedHoliday ?? row.ApprovedHoliday;
+            row.ApprovedHolidayOT = edit.ApprovedHolidayOT ?? row.ApprovedHolidayOT;
+            row.ApprovedSPHoliday = edit.ApprovedSPHoliday ?? row.ApprovedSPHoliday;
+            row.ApprovedSPHolidayOT = edit.ApprovedSPHolidayOT ?? row.ApprovedSPHolidayOT;
+            row.ApprovedRestDay = edit.ApprovedRestDay ?? row.ApprovedRestDay;
+            row.ApprovedRestDayOT = edit.ApprovedRestDayOT ?? row.ApprovedRestDayOT;
+            rows.Add(row);
+            approvals.Add(new EmployeeAttendance
+            {
+                EmployeeAttendanceId = review?.EmployeeAttendanceId ?? 0,
+                TimeLogId = edit.TimeLogId,
+                EmployeeId = row.EmployeeId,
+                CreatedAt = review?.CreatedAt ?? default,
+                TimeIn = row.TimeIn ?? review?.TimeIn ?? default,
+                TimeOut = row.TimeOut ?? review?.TimeOut ?? default,
+                ShiftStart = row.ShiftStart,
+                ShiftEnd = row.ShiftEnd,
+                IsFlexibleShift = row.IsFlexibleShift,
+                IsNoShift = row.IsNoShift,
+                IsNoBreak = row.IsNoBreak,
+                ShiftHours = row.ShiftHours,
+                RegularHour = row.RegularHour,
+                TotalLoggedHours = row.TotalLoggedHours,
+                OTHours = row.OTHours,
+                NDHours = row.NDHours,
+                ShiftLate = row.ShiftLate.GetValueOrDefault(),
+                ShiftUndertime = row.ShiftUndertime.GetValueOrDefault(),
+                ApprovedOT = row.ApprovedOT,
+                ApprovedHoliday = row.ApprovedHoliday,
+                ApprovedHolidayOT = row.ApprovedHolidayOT,
+                ApprovedSPHoliday = row.ApprovedSPHoliday,
+                ApprovedSPHolidayOT = row.ApprovedSPHolidayOT,
+                ApprovedRestDay = row.ApprovedRestDay,
+                ApprovedRestDayOT = row.ApprovedRestDayOT
+            });
         }
-
-        return new DailyAttendanceApprovalBatch(overrides.Values.ToArray(), editedRows);
+        return new DailyAttendanceApprovalBatch(approvals, rows);
     }
 
-    private static EmployeeAttendance ApplyApprovalEdit(AttendanceApprovalEdit edit, EmployeeAttendance? current) => new()
-    {
-        EmployeeAttendanceId = current?.EmployeeAttendanceId ?? 0,
-        TimeLogId = edit.TimeLogId,
-        CreatedAt = current?.CreatedAt ?? default,
-        UpdatedAt = current?.UpdatedAt,
-        ApprovedOT = edit.ApprovedOT ?? current?.ApprovedOT ?? false,
-        ApprovedHoliday = edit.ApprovedHoliday ?? current?.ApprovedHoliday ?? false,
-        ApprovedHolidayOT = edit.ApprovedHolidayOT ?? current?.ApprovedHolidayOT ?? false,
-        ApprovedSPHoliday = edit.ApprovedSPHoliday ?? current?.ApprovedSPHoliday ?? false,
-        ApprovedSPHolidayOT = edit.ApprovedSPHolidayOT ?? current?.ApprovedSPHolidayOT ?? false,
-        ApprovedRestDay = edit.ApprovedRestDay ?? current?.ApprovedRestDay ?? false,
-        ApprovedRestDayOT = edit.ApprovedRestDayOT ?? current?.ApprovedRestDayOT ?? false
-    };
-
     public Task<DailyAttendanceReimportResult?> ReimportAsync(int projectId, DateOnly attendanceDate, ImportAudit audit,
-        CancellationToken cancellationToken) =>
-        repository.SaveAsync(projectId, attendanceDate, audit, null,
-            source => Compute(projectId, attendanceDate, source, cancellationToken).Batch, cancellationToken);
+        CancellationToken cancellationToken) => repository.WithRefreshLockAsync(projectId, async () =>
+        {
+            var refresh = await requests.GetRefreshAsync(projectId, attendanceDate, cancellationToken);
+            if (refresh is null)
+                return null;
 
-    public Task<DailyAttendanceReimportResult?> CompleteImportPhaseAsync(int projectId, DateOnly attendanceDate,
+            return await repository.SaveAsync(projectId, attendanceDate, refresh.FirstDate, refresh.LastDate, audit,
+                sources => Compute(sources, refresh.Requests, updateLinks: true, cancellationToken), cancellationToken);
+        }, cancellationToken);
+
+    public async Task<DailyAttendanceReimportResult?> CompleteImportPhaseAsync(int projectId, DateOnly attendanceDate,
         AttendanceSessionPhase phase, ImportAudit audit, CancellationToken cancellationToken)
     {
         if (phase is not (AttendanceSessionPhase.Daytime or AttendanceSessionPhase.Overnight))
             throw new ArgumentOutOfRangeException(nameof(phase));
 
-        return repository.SaveAsync(projectId, attendanceDate, audit, checkpoint =>
-        {
-            if (phase == AttendanceSessionPhase.Daytime)
-                checkpoint.DaytimeCompleted = true;
-            else
-                checkpoint.OvernightCompleted = true;
-
-            return checkpoint.DaytimeCompleted && checkpoint.OvernightCompleted;
-        }, source => Compute(projectId, attendanceDate, source, cancellationToken).Batch, cancellationToken);
+        var ready = await repository.RecordImportPhaseAsync(projectId, attendanceDate,
+            phase == AttendanceSessionPhase.Overnight, audit, cancellationToken);
+        return ready ? await ReimportAsync(projectId, attendanceDate, audit, cancellationToken) : null;
     }
 
-    private static (DailyAttendanceComputationBatch Batch, Dictionary<int, EmployeeAttendance> Approvals) Compute(
-        int projectId, DateOnly attendanceDate,
-        DailyAttendanceComputationSource source, CancellationToken cancellationToken)
+    private static IReadOnlyDictionary<DateOnly, DailyAttendanceComputationBatch> Compute(
+        IReadOnlyDictionary<DateOnly, DailyAttendanceComputationSource> sources,
+        IReadOnlyDictionary<int, IReadOnlyList<AttendanceRequestMatch>> matches, bool updateLinks,
+        CancellationToken cancellationToken)
     {
-        var approvalsByLog = GetLatestApprovals(source.Approvals);
+        var days = new Dictionary<DateOnly, (DailyAttendanceComputationSource Source, List<EmployeeTimeLog> Logs,
+            Dictionary<int, EmployeeAttendance> Approvals, List<DailyAttendanceSkippedLog> Skipped)>();
+        foreach (var (date, source) in sources)
+        {
+            var approvals = GetLatestApprovals(source.Approvals);
+            var skipped = new List<DailyAttendanceSkippedLog>();
+            if (updateLinks)
+            {
+                foreach (var log in source.TimeLogs)
+                {
+                    var current = AttendanceRequestService.ForLog(log, matches);
+                    if (log.AttendanceRequestsPending != false || !log.AttendanceRequests.SequenceEqual(current))
+                        AttendanceRequestService.SetMatches(log, current, false);
+                }
+            }
+
+            var logs = source.TimeLogs.Where(log => AttendanceRequestHours.Punches(log) == null).ToList();
+            foreach (var group in source.TimeLogs.Where(log => AttendanceRequestHours.Punches(log) != null)
+                         .GroupBy(log => (log.EmployeeId, log.TimeIn, log.TimeOut)))
+            {
+                var retained = group.OrderByDescending(log => GetSavedLogPriority(source.SavedLogDeletionStates, log.TimeLogId))
+                    .ThenByDescending(log => approvals.TryGetValue(log.TimeLogId, out var approval)
+                        ? approval.UpdatedAt ?? approval.CreatedAt : DateTime.MinValue)
+                    .ThenBy(log => log.TimeLogId).First();
+                logs.Add(retained);
+                foreach (var duplicate in group.Where(log => log.TimeLogId != retained.TimeLogId))
+                    skipped.Add(new DailyAttendanceSkippedLog(duplicate.TimeLogId,
+                        $"Identical punches are already covered by time log {retained.TimeLogId}."));
+            }
+            days.Add(date, (source, logs, approvals, skipped));
+        }
+
+        var batches = days.ToDictionary(day => day.Key, day =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var (source, logs, approvals, skipped) = day.Value;
+            return ComputeDay(day.Key, source, logs, approvals, matches, skipped, cancellationToken);
+        });
+        var eligible = batches.Values.SelectMany(batch => batch.Rows).Where(row => row.TimeLogId.HasValue)
+            .ToDictionary(row => row.TimeLogId.GetValueOrDefault());
+        var overtime = AttendanceRequestHours.AllocateOvertime(days.Values.SelectMany(day => day.Logs)
+            .Where(log => eligible.ContainsKey(log.TimeLogId)), matches);
+
+        foreach (var (logId, hours) in overtime)
+        {
+            var row = eligible[logId];
+            row.OTHours = hours;
+            row.ApprovedOT = true;
+            if (row.IsNoShift)
+                row.RegularHour = Math.Max(0, row.TotalLoggedHours - hours);
+        }
+
+        return batches;
+    }
+
+    private static DailyAttendanceComputationBatch ComputeDay(DateOnly date, DailyAttendanceComputationSource source,
+        IReadOnlyList<EmployeeTimeLog> logs, IReadOnlyDictionary<int, EmployeeAttendance> approvals,
+        IReadOnlyDictionary<int, IReadOnlyList<AttendanceRequestMatch>> matches, List<DailyAttendanceSkippedLog> skipped,
+        CancellationToken cancellationToken)
+    {
+        var rows = new List<EmployeeDailyAttendanceComputation>();
+        var logsByEmployee = logs.ToLookup(log => log.EmployeeId);
         var periodsByEmployee = source.ShiftPeriods.ToLookup(row => row.EmployeeId);
-        var rows = new List<EmployeeDailyAttendanceComputation>(source.TimeLogs.Count);
-        var skipped = new List<DailyAttendanceSkippedLog>();
-
-        foreach (var log in source.TimeLogs)
+        foreach (var employee in source.Employees)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (log.TimeIn is not { } timeIn || log.TimeOut is not { } timeOut)
+            var employeeMatches = matches.GetValueOrDefault(employee.EmployeeId) ?? [];
+            var periods = periodsByEmployee[employee.EmployeeId];
+            var employeeLogs = logsByEmployee[employee.EmployeeId];
+            var windows = new HashSet<AttendanceInterval>();
+            foreach (var group in employeeLogs.Where(log => AttendanceRequestHours.Shift(log) != null)
+                         .GroupBy(log => AttendanceRequestHours.Shift(log).GetValueOrDefault()))
             {
-                skipped.Add(new DailyAttendanceSkippedLog(log.TimeLogId, "A check-in or checkout is missing."));
+                var window = group.Key;
+                var windowMatches = CoverageMatches(employeeMatches, window);
+                var sessions = group.Where(log => AttendanceRequestHours.Punches(log) != null || windowMatches.Length > 0)
+                    .OrderByDescending(log => AttendanceRequestHours.Punches(log) != null)
+                    .ThenBy(log => log.TimeIn ?? log.TimeOut).ThenBy(log => log.TimeLogId).ToArray();
+                foreach (var log in group.Except(sessions))
+                    skipped.Add(new DailyAttendanceSkippedLog(log.TimeLogId, "A valid check-in and checkout are missing."));
+                if (sessions.Length == 0)
+                    continue;
+
+                windows.Add(window);
+                var first = sessions[0];
+                var timeIn = sessions.Min(log => ObservedTime(log, log.TimeIn));
+                var timeOut = sessions.Max(log => ObservedTime(log, log.TimeOut));
+                int grace;
+                try
+                {
+                    grace = GraceMinutes(source, periods, timeIn ?? window.Start);
+                }
+                catch (InvalidOperationException)
+                {
+                    skipped.AddRange(sessions.Select(log => new DailyAttendanceSkippedLog(log.TimeLogId,
+                        "The employee has overlapping shift assignments.")));
+                    continue;
+                }
+
+                var coverage = MeasureCoverage(window, sessions.Select(AttendanceRequestHours.Punches)
+                    .OfType<AttendanceInterval>(), windowMatches, timeIn, timeOut, grace);
+                var worked = new List<AttendanceInterval>();
+                for (var index = 0; index < sessions.Length; index++)
+                {
+                    var log = sessions[index];
+                    var row = CreateRow(employee, date, window, log, AttendanceRequestService.ForLog(log, matches),
+                        approvals.GetValueOrDefault(log.TimeLogId));
+                    var work = AttendanceRequestHours.Punches(log);
+                    if (work is { } punch)
+                        ApplyWork(row, punch, worked, window);
+                    if (log == first)
+                        ApplyCoverage(row, window, coverage);
+                    rows.Add(row);
+                }
+            }
+
+            var noShiftWork = new List<AttendanceInterval>();
+            foreach (var log in employeeLogs.Where(log => AttendanceRequestHours.Shift(log) == null)
+                         .OrderBy(log => log.TimeIn).ThenBy(log => log.TimeLogId))
+            {
+                if (!log.IsNoShift || AttendanceRequestHours.Punches(log) is not { } punches)
+                {
+                    skipped.Add(new DailyAttendanceSkippedLog(log.TimeLogId, "A valid punch pair or scheduled shift is missing."));
+                    continue;
+                }
+
+                var row = CreateRow(employee, date, punches, log, AttendanceRequestService.ForLog(log, matches),
+                    approvals.GetValueOrDefault(log.TimeLogId));
+                ApplyWork(row, punches, noShiftWork, null);
+                row.ShiftHours = row.TotalLoggedHours;
+                row.ShiftLate = 0;
+                row.ShiftUndertime = 0;
+                rows.Add(row);
+            }
+
+            var workDate = date.ToDateTime(TimeOnly.MinValue);
+            if (!employeeMatches.Any(match => match.Kind != AttendanceRequestKind.Overtime &&
+                    match.From < workDate.AddDays(2) && workDate < match.To))
                 continue;
-            }
 
-            if (log.ShiftStart is not { } shiftStart || log.ShiftEnd is not { } shiftEnd)
+            var scheduled = periods.Where(period => !period.IsNoShift)
+                .Select(period => (Period: period, Window: EmployeeShiftSessions.Window(period, workDate)))
+                .Where(item => item.Window.Start < item.Window.End &&
+                    (item.Period.EffectiveStartDate == null || item.Period.EffectiveStartDate <= item.Window.Start) &&
+                    (item.Period.EffectiveEndDate == null || item.Window.Start < item.Period.EffectiveEndDate))
+                .ToArray();
+            foreach (var (period, dates) in scheduled)
             {
-                skipped.Add(new DailyAttendanceSkippedLog(log.TimeLogId, "A shift start or end is missing."));
-                continue;
-            }
+                var window = new AttendanceInterval(dates.Start!.Value, dates.End!.Value);
+                var windowMatches = CoverageMatches(employeeMatches, window);
+                if (windowMatches.Length == 0 || windows.Any(recorded => recorded.Intersect(window) != null))
+                    continue;
+                if (periods.Count(candidate => (candidate.EffectiveStartDate == null || candidate.EffectiveStartDate <= window.Start) &&
+                        (candidate.EffectiveEndDate == null || window.Start < candidate.EffectiveEndDate)) > 1)
+                {
+                    skipped.Add(new DailyAttendanceSkippedLog(null, "The employee has overlapping shift assignments.", employee.EmployeeId));
+                    break;
+                }
 
-            if (timeOut <= timeIn || shiftEnd <= shiftStart)
-            {
-                skipped.Add(new DailyAttendanceSkippedLog(log.TimeLogId, "Checkout and shift end must follow their start times."));
-                continue;
+                var row = CreateRow(employee, date, window, null, windowMatches, null);
+                row.IsFlexibleShift = period.IsFlexibleShift;
+                row.IsNoBreak = period.IsNoBreak;
+                var coverage = MeasureCoverage(window, [], windowMatches, null, null, 0);
+                ApplyCoverage(row, window, coverage);
+                rows.Add(row);
             }
-
-            EmployeeShift? shift;
-            try
-            {
-                shift = EmployeeShiftSessions.At(periodsByEmployee[log.EmployeeId], timeIn);
-            }
-            catch (InvalidOperationException)
-            {
-                skipped.Add(new DailyAttendanceSkippedLog(log.TimeLogId, "The employee has overlapping shift assignments."));
-                continue;
-            }
-
-            var gracePeriod = shift != null ? source.GracePeriodMinutesByShiftId.GetValueOrDefault(shift.ShiftId) : 0;
-            var approval = approvalsByLog.GetValueOrDefault(log.TimeLogId);
-            var metrics = EmployeeDailyAttendanceCalculator.Calculate(timeIn, timeOut, shiftStart, shiftEnd,
-                gracePeriod, approval?.ApprovedOT == true);
-
-            rows.Add(new EmployeeDailyAttendanceComputation
-            {
-                ProjectId = log.Employee?.ProjectId ?? projectId,
-                AttendanceDate = attendanceDate,
-                TimeLogId = log.TimeLogId,
-                EmployeeId = log.EmployeeId,
-                TimeIn = timeIn,
-                TimeOut = timeOut,
-                ShiftStart = shiftStart,
-                ShiftEnd = shiftEnd,
-                IsFlexibleShift = log.IsFlexibleShift,
-                IsNoShift = log.IsNoShift,
-                IsNoBreak = log.IsNoBreak,
-                ShiftHours = metrics.ShiftHours,
-                RegularHour = metrics.RegularHour,
-                TotalLoggedHours = metrics.TotalLoggedHours,
-                OTHours = metrics.OTHours,
-                NDHours = metrics.NDHours,
-                ShiftLate = metrics.ShiftLate,
-                ShiftUndertime = metrics.ShiftUndertime,
-                ApprovedOT = approval?.ApprovedOT == true,
-                ApprovedHoliday = approval?.ApprovedHoliday == true,
-                ApprovedHolidayOT = approval?.ApprovedHolidayOT == true,
-                ApprovedSPHoliday = approval?.ApprovedSPHoliday == true,
-                ApprovedSPHolidayOT = approval?.ApprovedSPHolidayOT == true,
-                ApprovedRestDay = approval?.ApprovedRestDay == true,
-                ApprovedRestDayOT = approval?.ApprovedRestDayOT == true
-            });
         }
 
-        var uniqueRows = new List<EmployeeDailyAttendanceComputation>(rows.Count);
-        foreach (var group in rows.GroupBy(row => (row.ProjectId, row.EmployeeId, row.TimeIn, row.TimeOut)))
+        return new DailyAttendanceComputationBatch(rows, skipped);
+    }
+
+    private static DateTime? ObservedTime(EmployeeTimeLog log, DateTime? time) =>
+        log.TimeIn >= log.TimeOut ? null : time;
+
+    private static AttendanceRequestMatch[] CoverageMatches(IEnumerable<AttendanceRequestMatch> matches,
+        AttendanceInterval window) => matches.Where(match => match.Kind != AttendanceRequestKind.Overtime &&
+            match.From < window.End && window.Start < match.To).ToArray();
+
+    private static int GraceMinutes(DailyAttendanceComputationSource source, IEnumerable<EmployeeShift> periods, DateTime at)
+    {
+        var shift = EmployeeShiftSessions.At(periods, at);
+        return shift is null ? 0 : source.GracePeriodMinutesByShiftId.GetValueOrDefault(shift.ShiftId);
+    }
+
+    private static AttendanceCoverage MeasureCoverage(AttendanceInterval window, IEnumerable<AttendanceInterval> work,
+        AttendanceRequestMatch[] matches, DateTime? timeIn, DateTime? timeOut, int grace) =>
+        AttendanceRequestHours.Calculate(window, work,
+            matches.Where(row => row.Kind == AttendanceRequestKind.Leave).Select(row => new AttendanceInterval(row.From, row.To)),
+            matches.Where(row => row.Kind == AttendanceRequestKind.OfficialBusiness).Select(row => new AttendanceInterval(row.From, row.To)),
+            timeIn, timeOut, grace);
+
+    private static void ApplyWork(EmployeeDailyAttendanceComputation row, AttendanceInterval punches,
+        List<AttendanceInterval> covered, AttendanceInterval? shift)
+    {
+        var work = AttendanceRequestHours.Subtract([punches], AttendanceRequestHours.Union(covered)).ToArray();
+        covered.Add(punches);
+        row.TotalLoggedHours = work.Sum(interval => interval.Duration.TotalHours);
+        row.NDHours = work.Sum(interval => EmployeeDailyAttendanceCalculator.CalculateNightHours(
+            interval.Start, interval.End, punches.Start));
+        row.RegularHour = shift is { } window
+            ? AttendanceRequestHours.WorkedHours(window, work)
+            : row.TotalLoggedHours;
+    }
+
+    private static void ApplyCoverage(EmployeeDailyAttendanceComputation row, AttendanceInterval shift, AttendanceCoverage coverage)
+    {
+        row.ShiftHours = shift.Duration.TotalHours;
+        row.RegularHour += coverage.OBHours;
+        row.OfficialBusinessHours = coverage.OBHours;
+        row.LeaveHours = coverage.LeaveHours;
+        row.UncoveredHours = coverage.UncoveredHours;
+        row.ShiftLate = coverage.LateMinutes;
+        row.ShiftUndertime = coverage.UndertimeMinutes;
+    }
+
+    private static EmployeeDailyAttendanceComputation CreateRow(Employee employee, DateOnly date, AttendanceInterval shift,
+        EmployeeTimeLog? log, IReadOnlyList<AttendanceRequestMatch> matches, EmployeeAttendance? approval)
+    {
+        return new EmployeeDailyAttendanceComputation
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            // Keep the surviving row's identity on reimport, using the newest review to break ties.
-            var retained = group.OrderByDescending(row => GetSavedLogPriority(source.SavedLogDeletionStates, row.TimeLogId))
-                .ThenByDescending(row => approvalsByLog.TryGetValue(row.TimeLogId, out var approval)
-                    ? approval.UpdatedAt ?? approval.CreatedAt
-                    : DateTime.MinValue)
-                .ThenBy(row => row.TimeLogId)
-                .First();
-            uniqueRows.Add(retained);
-
-            foreach (var duplicate in group.Where(row => row.TimeLogId != retained.TimeLogId))
-                skipped.Add(new DailyAttendanceSkippedLog(duplicate.TimeLogId,
-                    $"Identical punches are already covered by time log {retained.TimeLogId}."));
-        }
-
-        return (new DailyAttendanceComputationBatch(uniqueRows, skipped), approvalsByLog);
+            ProjectId = employee.ProjectId.GetValueOrDefault(),
+            AttendanceDate = date,
+            TimeLogId = log?.TimeLogId,
+            EmployeeId = employee.EmployeeId,
+            TimeIn = log == null ? null : ObservedTime(log, log.TimeIn),
+            TimeOut = log == null ? null : ObservedTime(log, log.TimeOut),
+            ShiftStart = shift.Start,
+            ShiftEnd = shift.End,
+            IsFlexibleShift = log?.IsFlexibleShift == true,
+            IsNoShift = log?.IsNoShift == true,
+            IsNoBreak = log?.IsNoBreak == true,
+            AttendanceRequestData = JsonSerializer.Serialize(matches),
+            FiledOvertimeRequestCount = matches.Count(row => row.Kind == AttendanceRequestKind.Overtime),
+            ApprovedOT = matches.Any(AttendanceRequestService.IsApprovedOvertime),
+            ApprovedHoliday = approval?.ApprovedHoliday == true,
+            ApprovedHolidayOT = approval?.ApprovedHolidayOT == true,
+            ApprovedSPHoliday = approval?.ApprovedSPHoliday == true,
+            ApprovedSPHolidayOT = approval?.ApprovedSPHolidayOT == true,
+            ApprovedRestDay = approval?.ApprovedRestDay == true,
+            ApprovedRestDayOT = approval?.ApprovedRestDayOT == true
+        };
     }
 
     private static Dictionary<int, EmployeeAttendance> GetLatestApprovals(IEnumerable<EmployeeAttendance> approvals) =>
@@ -241,11 +398,6 @@ public sealed class EmployeeDailyAttendanceComputationService(IEmployeeDailyAtte
             group => group.OrderByDescending(row => row.UpdatedAt ?? row.CreatedAt)
                 .ThenByDescending(row => row.EmployeeAttendanceId).First());
 
-    private static int GetSavedLogPriority(IReadOnlyDictionary<int, bool> savedLogDeletionStates, int timeLogId)
-    {
-        if (!savedLogDeletionStates.TryGetValue(timeLogId, out var deleted))
-            return 0;
-
-        return deleted ? 1 : 2;
-    }
+    private static int GetSavedLogPriority(IReadOnlyDictionary<int, bool> savedLogDeletionStates, int timeLogId) =>
+        savedLogDeletionStates.TryGetValue(timeLogId, out var deleted) ? deleted ? 1 : 2 : 0;
 }

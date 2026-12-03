@@ -10,6 +10,9 @@ namespace SCICHRPortal.Data.DTOs
         public double ShiftLateTotalMinutes { get; set; }
         public double ShiftUndertimeTotalMinutes { get; set; }
         public double OvertimeTotalHours { get; set; }
+        public double OfficialBusinessTotalHours { get; set; }
+        public double LeaveTotalHours { get; set; }
+        public double UncoveredTotalHours { get; set; }
         public double NightDifferentialTotalHours { get; set; }
         public double HolidayTotalHours { get; set; }
         public double HolidayOvertimeTotalHours { get; set; }

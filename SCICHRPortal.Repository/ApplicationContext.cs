@@ -53,6 +53,15 @@ namespace SCICHRPortal.Repository
         public DbSet<EmployeeShiftDevice> EmployeeShiftDevice { get; set; }
         public DbSet<Device> Device { get; set; }
         public DbSet<Project> Project { get; set; }
+        // The reserved first key keeps project-wide refresh gates distinct from project/date locks.
+        internal const int AttendanceRefreshLockKey = int.MinValue;
+
+        internal Task LockAttendanceProjectAsync(int projectId) =>
+            Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({AttendanceRefreshLockKey}, {projectId})");
+
+        internal Task LockAttendanceDateAsync(int projectId, DateOnly date, CancellationToken cancellationToken = default) =>
+            Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({projectId}, {date.DayNumber})", cancellationToken);
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
@@ -85,11 +94,19 @@ namespace SCICHRPortal.Repository
             new EmployeeTimeLogMap(modelBuilder.Entity<EmployeeTimeLog>());
             modelBuilder.Entity<EmployeeTimeLog>().Property(e => e.Version).HasDefaultValue(0L);
             modelBuilder.Entity<EmployeeTimeLog>().Property(e => e.IsOB).HasDefaultValue(false);
+            modelBuilder.Entity<EmployeeTimeLog>().Property(e => e.AttendanceRequestData).HasColumnType("jsonb");
             modelBuilder.Entity<TimeLogAttachment>().HasKey(e => e.TimeLogAttachmentId);
             modelBuilder.Entity<TimeLogAttachment>().HasIndex(e => e.TimeLogId).IsUnique();
             new EmployeeAttendanceMap(modelBuilder.Entity<EmployeeAttendance>());
             var dailyComputation = modelBuilder.Entity<EmployeeDailyAttendanceComputation>();
             new EmployeeDailyAttendanceComputationMap(dailyComputation);
+            dailyComputation.HasIndex(row => new { row.ProjectId, row.AttendanceDate, row.TimeLogId })
+                .IsUnique()
+                .HasFilter("\"TimeLogId\" IS NOT NULL");
+            dailyComputation.HasIndex(row => new { row.ProjectId, row.AttendanceDate, row.EmployeeId, row.ShiftStart, row.ShiftEnd })
+                .IsUnique()
+                .HasFilter("\"TimeLogId\" IS NULL");
+            dailyComputation.Property(row => row.AttendanceRequestData).HasColumnType("jsonb");
             dailyComputation.HasIndex(row => new { row.AttendanceDate, row.ProjectId, row.TimeIn, row.TimeLogId })
                 .HasFilter("\"Deleted\" = false");
             dailyComputation.Property(row => row.TimeIn).HasColumnType("timestamp without time zone");

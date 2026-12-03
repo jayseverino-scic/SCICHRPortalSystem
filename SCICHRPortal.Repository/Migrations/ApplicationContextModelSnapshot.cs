@@ -291,14 +291,11 @@ namespace SCICHRPortal.Repository.Migrations
 
             modelBuilder.Entity("SCICHRPortal.Data.Entities.EmployeeDailyAttendanceComputation", b =>
                 {
-                    b.Property<int>("ProjectId")
-                        .HasColumnType("integer");
+                    b.Property<long>("ComputationId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
 
-                    b.Property<DateOnly>("AttendanceDate")
-                        .HasColumnType("date");
-
-                    b.Property<int>("TimeLogId")
-                        .HasColumnType("integer");
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("ComputationId"));
 
                     b.Property<bool>("ApprovedHoliday")
                         .HasColumnType("boolean");
@@ -321,6 +318,12 @@ namespace SCICHRPortal.Repository.Migrations
                     b.Property<bool>("ApprovedSPHolidayOT")
                         .HasColumnType("boolean");
 
+                    b.Property<DateOnly>("AttendanceDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("AttendanceRequestData")
+                        .HasColumnType("jsonb");
+
                     b.Property<DateTime>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone");
@@ -336,6 +339,9 @@ namespace SCICHRPortal.Repository.Migrations
                     b.Property<int>("EmployeeId")
                         .HasColumnType("integer");
 
+                    b.Property<int>("FiledOvertimeRequestCount")
+                        .HasColumnType("integer");
+
                     b.Property<bool>("IsFlexibleShift")
                         .HasColumnType("boolean");
 
@@ -345,11 +351,20 @@ namespace SCICHRPortal.Repository.Migrations
                     b.Property<bool>("IsNoShift")
                         .HasColumnType("boolean");
 
+                    b.Property<double>("LeaveHours")
+                        .HasColumnType("double precision");
+
                     b.Property<double>("NDHours")
                         .HasColumnType("double precision");
 
                     b.Property<double>("OTHours")
                         .HasColumnType("double precision");
+
+                    b.Property<double>("OfficialBusinessHours")
+                        .HasColumnType("double precision");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("integer");
 
                     b.Property<double>("RegularHour")
                         .HasColumnType("double precision");
@@ -360,22 +375,28 @@ namespace SCICHRPortal.Repository.Migrations
                     b.Property<double>("ShiftHours")
                         .HasColumnType("double precision");
 
-                    b.Property<double>("ShiftLate")
+                    b.Property<double?>("ShiftLate")
                         .HasColumnType("double precision");
 
                     b.Property<DateTime>("ShiftStart")
                         .HasColumnType("timestamp without time zone");
 
-                    b.Property<double>("ShiftUndertime")
+                    b.Property<double?>("ShiftUndertime")
                         .HasColumnType("double precision");
 
-                    b.Property<DateTime>("TimeIn")
+                    b.Property<DateTime?>("TimeIn")
                         .HasColumnType("timestamp without time zone");
 
-                    b.Property<DateTime>("TimeOut")
+                    b.Property<int?>("TimeLogId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("TimeOut")
                         .HasColumnType("timestamp without time zone");
 
                     b.Property<double>("TotalLoggedHours")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("UncoveredHours")
                         .HasColumnType("double precision");
 
                     b.Property<DateTime?>("UpdatedAt")
@@ -384,14 +405,23 @@ namespace SCICHRPortal.Repository.Migrations
                     b.Property<string>("UpdatedBy")
                         .HasColumnType("text");
 
-                    b.HasKey("ProjectId", "AttendanceDate", "TimeLogId");
+                    b.HasKey("ComputationId");
 
                     b.HasIndex("EmployeeId");
 
                     b.HasIndex("TimeLogId");
 
+                    b.HasIndex("ProjectId", "AttendanceDate", "TimeLogId")
+                        .IsUnique()
+                        .HasFilter("\"TimeLogId\" IS NOT NULL");
+
                     b.HasIndex("AttendanceDate", "ProjectId", "TimeIn", "TimeLogId")
                         .HasFilter("\"Deleted\" = false");
+
+                    b.HasIndex("ProjectId", "AttendanceDate", "EmployeeId", "ShiftStart", "ShiftEnd")
+                        .IsUnique()
+                        .HasDatabaseName("IX_EmployeeDailyAttendanceComputation_ProjectId_AttendanceDat~1")
+                        .HasFilter("\"TimeLogId\" IS NULL");
 
                     b.ToTable("EmployeeDailyAttendanceComputation");
                 });
@@ -656,6 +686,12 @@ namespace SCICHRPortal.Repository.Migrations
                         .HasColumnType("integer");
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("TimeLogId"));
+
+                    b.Property<string>("AttendanceRequestData")
+                        .HasColumnType("jsonb");
+
+                    b.Property<bool?>("AttendanceRequestsPending")
+                        .HasColumnType("boolean");
 
                     b.Property<string>("Comment")
                         .HasColumnType("text");
@@ -2199,8 +2235,7 @@ namespace SCICHRPortal.Repository.Migrations
                     b.HasOne("SCICHRPortal.Data.Entities.EmployeeTimeLog", "TimeLog")
                         .WithMany()
                         .HasForeignKey("TimeLogId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.NoAction);
 
                     b.Navigation("Employee");
 

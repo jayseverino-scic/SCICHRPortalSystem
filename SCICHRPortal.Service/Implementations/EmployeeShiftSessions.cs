@@ -77,8 +77,18 @@ namespace SCICHRPortal.Service.Implementations
                     var reportMissingEntry = phase == AttendanceSessionPhase.All
                         ? IsInRange(first.Timestamp)
                         : phase == AttendanceSessionPhase.Overnight && IsInRange(previousStart);
-                    if (reportMissingEntry)
+                    if (IsPunch(first.Row, "OUT") && !assignment.IsNoShift)
+                    {
+                        while (index + 1 < punches.Count && punches[index + 1].Timestamp <= previousEnd &&
+                               IsPunch(punches[index + 1].Row, "OUT"))
+                            index++;
+                        if (reportMissingEntry)
+                            sessions.Add(CreateSession(employeeId, assignment, previous, null, punches[index]));
+                    }
+                    else if (reportMissingEntry)
+                    {
                         errors.Add($"Employee {employeeId}, {first.Timestamp:yyyy-MM-dd HH:mm}: overnight entry is missing; review the punches.");
+                    }
                     index++;
                     continue;
                 }
@@ -135,34 +145,59 @@ namespace SCICHRPortal.Service.Implementations
                     var lastOutIndex = -1;
                     for (var punchIndex = index; punchIndex <= lastIndex; punchIndex++)
                     {
-                        var type = punches[punchIndex].Row.LogType?.Trim();
-                        if (string.Equals(type, "IN", StringComparison.OrdinalIgnoreCase)) lastInIndex = punchIndex;
-                        if (string.Equals(type, "OUT", StringComparison.OrdinalIgnoreCase)) lastOutIndex = punchIndex;
+                        if (IsPunch(punches[punchIndex].Row, "IN")) lastInIndex = punchIndex;
+                        if (IsPunch(punches[punchIndex].Row, "OUT")) lastOutIndex = punchIndex;
                     }
 
-                    if (lastInIndex < 0)
+                    if (lastInIndex >= 0 && lastOutIndex >= 0 && punches[lastOutIndex].Timestamp > punches[lastInIndex].Timestamp)
+                    {
+                        sessions.Add(CreateSession(employeeId, assignment, window, punches[lastInIndex], punches[lastOutIndex]));
+                    }
+                    else if ((lastInIndex >= 0) != (lastOutIndex >= 0) && !assignment.IsNoShift && window.Start < window.End)
+                    {
+                        sessions.Add(CreateSession(employeeId, assignment, window,
+                            lastInIndex >= 0 ? punches[lastInIndex] : null, lastOutIndex >= 0 ? punches[lastOutIndex] : null));
+                    }
+                    else if (lastInIndex < 0)
+                    {
                         errors.Add($"Employee {employeeId}, {first.Timestamp:yyyy-MM-dd HH:mm}: a matching check-in is missing.");
-                    else if (lastOutIndex < 0 || punches[lastOutIndex].Timestamp <= punches[lastInIndex].Timestamp)
-                        errors.Add($"Employee {employeeId}, {punches[lastInIndex].Timestamp:yyyy-MM-dd HH:mm}: a matching checkout after the last check-in is missing.");
+                    }
                     else
                     {
-                        var lastIn = punches[lastInIndex];
-                        var lastOut = punches[lastOutIndex];
-                        sessions.Add(new EmployeeTimeLog
-                        {
-                            EmployeeId = employeeId, DateIn = lastIn.Timestamp.Date, DateOut = lastOut.Timestamp.Date,
-                            TimeIn = lastIn.Timestamp, TimeOut = lastOut.Timestamp,
-                            ShiftStart = window.Start ?? lastIn.Timestamp, ShiftEnd = window.End ?? lastOut.Timestamp,
-                            IsFlexibleShift = assignment.IsFlexibleShift, IsNoShift = assignment.IsNoShift, IsNoBreak = assignment.IsNoBreak,
-                            ProjectTimeIn = TimeLogChanges.Optional(lastIn.Row.ProjectName), ProjectTimeOut = TimeLogChanges.Optional(lastOut.Row.ProjectName),
-                            DeviceTimeIn = TimeLogChanges.Optional(lastIn.Row.DeviceName), DeviceTimeOut = TimeLogChanges.Optional(lastOut.Row.DeviceName),
-                            SystemRemarks = lastIn.Row.ImportSource == "File" || lastOut.Row.ImportSource == "File" ? "File" : "Biometrics"
-                        });
+                        errors.Add($"Employee {employeeId}, {punches[lastInIndex].Timestamp:yyyy-MM-dd HH:mm}: a matching checkout after the last check-in is missing.");
                     }
                 }
                 index = lastIndex + 1;
             }
             return (sessions, errors);
+        }
+
+        private static bool IsPunch(BiometricsLog row, string type) =>
+            string.Equals(row.LogType?.Trim(), type, StringComparison.OrdinalIgnoreCase);
+
+        private static EmployeeTimeLog CreateSession(int employeeId, EmployeeShift assignment,
+            (DateTime? Start, DateTime? End) window,
+            (DateTime Timestamp, BiometricsLog Row)? entry, (DateTime Timestamp, BiometricsLog Row)? exit)
+        {
+            var dateIn = (entry?.Timestamp ?? window.Start ?? exit?.Timestamp)?.Date;
+            return new EmployeeTimeLog
+            {
+                EmployeeId = employeeId,
+                DateIn = dateIn,
+                DateOut = exit?.Timestamp.Date ?? dateIn,
+                TimeIn = entry?.Timestamp,
+                TimeOut = exit?.Timestamp,
+                ShiftStart = window.Start ?? entry?.Timestamp,
+                ShiftEnd = window.End ?? exit?.Timestamp,
+                IsFlexibleShift = assignment.IsFlexibleShift,
+                IsNoShift = assignment.IsNoShift,
+                IsNoBreak = assignment.IsNoBreak,
+                ProjectTimeIn = TimeLogChanges.Optional(entry?.Row.ProjectName),
+                ProjectTimeOut = TimeLogChanges.Optional(exit?.Row.ProjectName),
+                DeviceTimeIn = TimeLogChanges.Optional(entry?.Row.DeviceName),
+                DeviceTimeOut = TimeLogChanges.Optional(exit?.Row.DeviceName),
+                SystemRemarks = entry?.Row.ImportSource == "File" || exit?.Row.ImportSource == "File" ? "File" : "Biometrics"
+            };
         }
     }
 }

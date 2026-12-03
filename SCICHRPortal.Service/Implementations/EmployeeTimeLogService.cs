@@ -11,9 +11,13 @@ namespace SCICHRPortal.Service.Implementations
     {
         private IEmployeeTimeLogRepository EmployeeTimeLogRepository { get; }
 
-        public EmployeeTimeLogService(IEmployeeTimeLogRepository employeeTimeLogRepository)
+        private IAttendanceRequestService AttendanceRequestService { get; }
+
+        public EmployeeTimeLogService(IEmployeeTimeLogRepository employeeTimeLogRepository,
+            IAttendanceRequestService attendanceRequestService)
         {
             EmployeeTimeLogRepository = employeeTimeLogRepository;
+            AttendanceRequestService = attendanceRequestService;
         }
 
         public Task<EmployeeTimeLogEmployeeLookupPage> SearchEmployeesAsync(string term, int page) =>
@@ -27,9 +31,13 @@ namespace SCICHRPortal.Service.Implementations
             return await EmployeeTimeLogRepository.DeleteAsync(id);
         }
 
-        public async Task<bool> UpdateAsync(EmployeeTimeLog employeeTimeLog)
+        public async Task<bool> UpdateAsync(EmployeeTimeLog employeeTimeLog, bool rematchRequests = false,
+            CancellationToken cancellationToken = default)
         {
-            return await EmployeeTimeLogRepository.UpdateAsync(employeeTimeLog);
+            if (rematchRequests)
+                await AttendanceRequestService.MatchLogsAsync([employeeTimeLog], cancellationToken);
+
+            return await EmployeeTimeLogRepository.UpdateAsync(employeeTimeLog, rematchRequests);
         }
 
         public async Task<Tuple<IEnumerable<EmployeeTimeLog>, int>> FilterAsync(int pageNumber, int pageSize, string searchKeyword, DateTime? startDate, DateTime? endDate, string? deviceName)
@@ -52,11 +60,14 @@ namespace SCICHRPortal.Service.Implementations
 
         public async Task InsertAsync(EmployeeTimeLog entity)
         {
+            await AttendanceRequestService.MatchLogsAsync([entity], CancellationToken.None);
             await EmployeeTimeLogRepository.InsertAsync(entity);
         }
 
-        public Task<(int Imported, int Skipped)> ImportAsync(IReadOnlyList<EmployeeTimeLog> rows, string actor, ImportAudit? audit = null)
+        public async Task<(int Imported, int Skipped)> ImportAsync(IReadOnlyList<EmployeeTimeLog> rows, string actor,
+            ImportAudit? audit = null, CancellationToken cancellationToken = default)
         {
+            await AttendanceRequestService.MatchLogsAsync(rows, cancellationToken);
             var now = DateTime.UtcNow;
             foreach (var row in rows)
             {
@@ -64,7 +75,46 @@ namespace SCICHRPortal.Service.Implementations
                 row.CreatedBy = actor;
                 row.Comment = TimeLogChanges.Append(null, actor, [$"Imported time record ({row.SystemRemarks})"], now);
             }
-            return EmployeeTimeLogRepository.ImportAsync(rows, audit);
+            return await EmployeeTimeLogRepository.ImportAsync(rows,
+                (saved, incoming) => CompleteImportedSession(saved, incoming, actor, now), audit);
+        }
+
+        private static bool CompleteImportedSession(EmployeeTimeLog saved, EmployeeTimeLog incoming,
+            string actor, DateTime now)
+        {
+            if (!TimeLogChanges.IsProtected(saved) || saved.ShiftStart != incoming.ShiftStart ||
+                saved.ShiftEnd != incoming.ShiftEnd || saved.TimeIn.HasValue == saved.TimeOut.HasValue ||
+                AttendanceRequestHours.Punches(incoming) is null)
+                return false;
+
+            if (saved.TimeIn == null && saved.TimeOut == incoming.TimeOut)
+            {
+                saved.TimeIn = incoming.TimeIn;
+                saved.ProjectTimeIn ??= incoming.ProjectTimeIn;
+                saved.DeviceTimeIn ??= incoming.DeviceTimeIn;
+            }
+            else if (saved.TimeOut == null && saved.TimeIn == incoming.TimeIn)
+            {
+                saved.TimeOut = incoming.TimeOut;
+                saved.DateOut = incoming.DateOut;
+                saved.ProjectTimeOut ??= incoming.ProjectTimeOut;
+                saved.DeviceTimeOut ??= incoming.DeviceTimeOut;
+            }
+            else
+            {
+                return false;
+            }
+
+            saved.AttendanceRequestData = incoming.AttendanceRequestData;
+            saved.AttendanceRequestsPending = incoming.AttendanceRequestsPending;
+            saved.Comment = TimeLogChanges.Append(saved.Comment, actor, ["Imported the missing punch"], now);
+            if (saved.TimeLogId > 0)
+            {
+                saved.Version++;
+                saved.UpdatedAt = now;
+                saved.UpdatedBy = actor;
+            }
+            return true;
         }
 
         public async Task<EmployeeTimeLog> GetAsync(int id)

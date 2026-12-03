@@ -117,9 +117,18 @@ namespace SCICHRPortal.API.Controllers.Authenticated
         public async Task<IActionResult> EmployeeAttendanceFilterAsync(int projectId, DateTime attendanceDate,
             CancellationToken cancellationToken)
         {
-            var attendance = await EmployeeAttendanceService.GetDailyAttendanceAsync(projectId, attendanceDate,
-                cancellationToken);
-            return Ok(attendance);
+            if (projectId < 0 || attendanceDate.Date > DateTime.MaxValue.Date.AddDays(-2))
+                return BadRequest(new { Message = "Enter a valid attendance date." });
+            try
+            {
+                var attendance = await EmployeeAttendanceService.GetDailyAttendanceAsync(projectId, attendanceDate,
+                    cancellationToken);
+                return Ok(attendance);
+            }
+            catch (AttendanceRequestSourceUnavailableException exception)
+            {
+                return StatusCode(503, new { exception.Message });
+            }
         }
 
         [HttpGet("SavedAttendance")]
@@ -142,17 +151,31 @@ namespace SCICHRPortal.API.Controllers.Authenticated
 
             var actor = User.Identity?.Name ?? User.FindFirstValue(ClaimTypes.Sid) ?? "Authenticated user";
             var audit = new ImportAudit(actor, "Saved Attendance Reimport", "SCIC HR Portal");
-            var result = await DailyAttendanceComputationService.ReimportAsync(request.ProjectId, date, audit, cancellationToken);
-            if (result is null)
-                return NotFound(new { Message = "The selected project was not found or is inactive." });
+            try
+            {
+                var result = await DailyAttendanceComputationService.ReimportAsync(request.ProjectId, date, audit, cancellationToken);
+                if (result is null)
+                    return NotFound(new { Message = "The selected project was not found or is inactive." });
 
-            return Ok(result);
+                return Ok(result);
+            }
+            catch (AttendanceRequestSourceUnavailableException exception)
+            {
+                return StatusCode(503, new { Message = $"{exception.Message} Saved attendance was retained. Try Reimport again." });
+            }
+            catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException)
+            {
+                return Conflict(new { Message = "A time record changed during reimport. Try Reimport again." });
+            }
         }
 
         [HttpPost("Compute")]
         public async Task<IActionResult> ComputeAsync(EmployeeAttendanceUpdateRequestModel request,
             CancellationToken cancellationToken)
         {
+            if (request.Edits?.Any(edit => edit?.ApprovedOT.HasValue == true) == true)
+                return BadRequest(new { Message = "Overtime approval comes from Clara Forms." });
+
             if (request.AttendanceDate is not { } date || date == default || request.ProjectId < 0 ||
                 request.Edits is not { Count: > 0 } ||
                 request.Edits.Any(edit => edit is null || edit.TimeLogId <= 0 || edit.ProjectId <= 0 ||

@@ -36,6 +36,7 @@ namespace SCICHRPortal.API.Controllers.Authenticated
             record.ProjectTimeIn, record.ProjectTimeOut, record.DeviceTimeIn, record.DeviceTimeOut,
             record.ShiftStart, record.ShiftEnd, record.IsFlexibleShift, record.IsNoShift, record.IsNoBreak,
             record.SystemRemarks, record.IsOB, record.Comment, record.Version,
+            record.AttendanceRequests, record.AttendanceRequestsPending,
             Attachment = record.Attachment is null ? null : new
             {
                 record.Attachment.TimeLogAttachmentId, record.Attachment.FileName,
@@ -182,7 +183,7 @@ namespace SCICHRPortal.API.Controllers.Authenticated
             if (summary.ProjectUnavailable) return BadRequest("The selected project is unavailable.");
             if (summary.Errors.Count > 0)
                 return BadRequest(new { Message = "Review missing or ambiguous sessions before importing. No records were imported.", summary.Errors });
-            return Ok(new { summary.Imported, summary.Skipped });
+            return Ok(new { summary.Imported, summary.Skipped, summary.RequestMatchesPending });
         }
 
         [HttpPost()]
@@ -215,7 +216,7 @@ namespace SCICHRPortal.API.Controllers.Authenticated
                 ProjectTimeOut = request.ProjectTimeOut,
                 DeviceTimeIn = request.DeviceTimeIn,
                 DeviceTimeOut = TimeLogChanges.Optional(request.DeviceTimeOut),
-                IsOB = request.IsOB
+                IsOB = request.IsOB ?? false
             };
             employeeTimeLog.ProjectTimeIn = TimeLogChanges.Optional(employeeTimeLog.ProjectTimeIn);
             employeeTimeLog.ProjectTimeOut = TimeLogChanges.Optional(employeeTimeLog.ProjectTimeOut);
@@ -237,10 +238,14 @@ namespace SCICHRPortal.API.Controllers.Authenticated
             employeeTimeLog.SystemRemarks = "Manual Add";
             employeeTimeLog.CreatedAt = DateTime.UtcNow;
             employeeTimeLog.CreatedBy = Actor;
-            employeeTimeLog.Comment = TimeLogChanges.Append(null, Actor,
-                [$"Created time record (Manual Add); OB: {(employeeTimeLog.IsOB ? "Yes" : "No")}"], DateTime.UtcNow);
+            var creationComment = request.IsOB is { } isOb
+                ? $"Created time record (Manual Add); OB: {(isOb ? "Yes" : "No")}"
+                : "Created time record (Manual Add)";
+            employeeTimeLog.Comment = TimeLogChanges.Append(null, Actor, [creationComment], DateTime.UtcNow);
             await EmployeeTimeLogService.InsertAsync(employeeTimeLog);
 
+            if (employeeTimeLog.AttendanceRequestsPending == true)
+                Response.Headers["Attendance-Requests-Pending"] = "true";
             return StatusCode(201, employeeTimeLog.TimeLogId);
         }
 
@@ -330,7 +335,8 @@ namespace SCICHRPortal.API.Controllers.Authenticated
                 ProjectTimeIn = TimeLogChanges.Optional(request.ProjectTimeIn),
                 ProjectTimeOut = TimeLogChanges.Optional(request.ProjectTimeOut),
                 DeviceTimeIn = TimeLogChanges.Optional(request.DeviceTimeIn),
-                DeviceTimeOut = TimeLogChanges.Optional(request.DeviceTimeOut), IsOB = request.IsOB,
+                DeviceTimeOut = TimeLogChanges.Optional(request.DeviceTimeOut),
+                IsOB = request.IsOB ?? persisted.IsOB,
                 CreatedAt = persisted.CreatedAt, CreatedBy = persisted.CreatedBy,
                 SystemRemarks = persisted.SystemRemarks, Comment = persisted.Comment,
                 ShiftStart = persisted.ShiftStart, ShiftEnd = persisted.ShiftEnd,
@@ -387,7 +393,7 @@ namespace SCICHRPortal.API.Controllers.Authenticated
             employeeTimeLog.UpdatedAt = DateTime.UtcNow;
             employeeTimeLog.UpdatedBy = Actor;
             employeeTimeLog.Version = persisted.Version + 1;
-            return await SaveRecordAsync(employeeTimeLog);
+            return await SaveRecordAsync(employeeTimeLog, identityChanged);
         }
 
         [HttpDelete("{employeeTimeLogId}")]
@@ -405,11 +411,11 @@ namespace SCICHRPortal.API.Controllers.Authenticated
             return await SaveRecordAsync(record);
         }
 
-        private async Task<IActionResult> SaveRecordAsync(EmployeeTimeLog record)
+        private async Task<IActionResult> SaveRecordAsync(EmployeeTimeLog record, bool rematchRequests = false)
         {
             try
             {
-                return await EmployeeTimeLogService.UpdateAsync(record)
+                return await EmployeeTimeLogService.UpdateAsync(record, rematchRequests, HttpContext.RequestAborted)
                     ? Ok(ToDetails(record)) : NotFound(ResponseMessage.NotFound);
             }
             catch (DbUpdateConcurrencyException)

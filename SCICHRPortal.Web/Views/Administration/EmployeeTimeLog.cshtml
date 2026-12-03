@@ -90,13 +90,6 @@
                             </div>
                         </div>
                         <div class="time-log-additional-fields">
-                            <div class="form-group time-log-ob-field">
-                                <label for="isOB" class="time-log-ob-label">
-                                    <input asp-for="IsOB" id="isOB" type="checkbox" aria-describedby="time-log-ob-description" />
-                                    <span>OB</span>
-                                </label>
-                                <span id="time-log-ob-description" class="time-log-help">Official Business</span>
-                            </div>
                             <div class="form-group">
                                 <label for="timeLogAttachment">Attachment</label>
                                 <input id="timeLogAttachment" type="file" class="form-control"
@@ -104,6 +97,11 @@
                                 <small id="time-log-attachment-help" class="time-log-help">One attachment, up to 10 MB. PDF, JPG/JPEG, PNG, DOCX, XLS or XLSX.</small>
                                 <div id="time-log-attachment-info"></div>
                             </div>
+                            <section id="time-log-attendance-requests" class="form-group" aria-labelledby="time-log-requests-label" hidden>
+                                <h2 id="time-log-requests-label" class="h6">Attendance requests</h2>
+                                <p id="time-log-requests-status" class="mb-1" role="status"></p>
+                                <ul id="time-log-requests-list" class="mb-0"></ul>
+                            </section>
                             <div class="form-group">
                                 <label for="timeLogComment">Comment</label>
                                 <textarea id="timeLogComment" class="form-control" rows="4" readonly></textarea>

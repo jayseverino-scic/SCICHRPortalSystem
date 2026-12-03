@@ -221,25 +221,6 @@
     border-top: 1px solid rgba(46, 125, 50, 0.22);
 }
 
-#employee-time-log-modal .time-log-ob-field,
-#employee-time-log-modal .time-log-ob-label {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-}
-
-#employee-time-log-modal .time-log-ob-label {
-    margin: 0;
-    cursor: pointer;
-}
-
-#employee-time-log-modal #isOB {
-    width: 17px;
-    height: 17px;
-    margin: 0;
-    accent-color: #2e7d32;
-}
-
 #employee-time-log-modal .time-log-help {
     display: block;
     color: #526452;

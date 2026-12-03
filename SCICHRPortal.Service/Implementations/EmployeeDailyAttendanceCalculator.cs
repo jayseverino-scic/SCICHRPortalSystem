@@ -17,15 +17,18 @@ public static class EmployeeDailyAttendanceCalculator
             : 0;
         var undertimeMinutes = timeOut < shiftEnd ? HoursBetween(timeOut, shiftEnd) * 60 : 0;
 
-        // The existing computation uses the night window anchored to the check-in date.
-        var nightStart = timeIn.Date.AddHours(22);
-        var nightEnd = timeIn.Date.AddHours(30);
-        var nightHours = timeIn <= nightEnd && timeOut >= nightStart
-            ? HoursBetween(timeIn > nightStart ? timeIn : nightStart, timeOut < nightEnd ? timeOut : nightEnd)
-            : 0;
-
         return new EmployeeDailyAttendanceMetrics(shiftHours, Math.Min(shiftHours, loggedHours), loggedHours,
-            approvedOvertime ? loggedHours - shiftHours : 0, nightHours, lateMinutes, undertimeMinutes);
+            approvedOvertime ? loggedHours - shiftHours : 0, CalculateNightHours(timeIn, timeOut, timeIn),
+            lateMinutes, undertimeMinutes);
+    }
+
+    internal static double CalculateNightHours(DateTime workStart, DateTime workEnd, DateTime checkIn)
+    {
+        // The night window is anchored to the actual check-in date, including when work is split.
+        var nightStart = checkIn.Date.AddHours(22);
+        var nightEnd = checkIn.Date.AddHours(30);
+        return new AttendanceInterval(workStart, workEnd)
+            .Intersect(new AttendanceInterval(nightStart, nightEnd))?.Duration.TotalHours ?? 0;
     }
 
     private static double HoursBetween(DateTime start, DateTime end) => (end - start).TotalMinutes / 60;

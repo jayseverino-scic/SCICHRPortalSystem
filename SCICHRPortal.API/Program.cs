@@ -164,7 +164,8 @@ builder.Services.AddCors(options =>
 
                    b.AllowAnyOrigin()
                 .AllowAnyHeader()
-                .AllowAnyMethod();
+                .AllowAnyMethod()
+                .WithExposedHeaders("Attendance-Requests-Pending");
                }
            ));
 

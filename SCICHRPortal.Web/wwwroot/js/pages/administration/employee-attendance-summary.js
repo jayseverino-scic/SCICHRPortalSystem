@@ -90,7 +90,28 @@
                 orderable: false
             },
             {
-                title: "Overtime Total Hours",
+                title: "OB Total Hours",
+                data: "officialBusinessTotalHours",
+                className: 'dt-right',
+                render: data => data ? _numberHelper.formatCommaSeperator(data) : 0,
+                orderable: false
+            },
+            {
+                title: "Leave Total Hours",
+                data: "leaveTotalHours",
+                className: 'dt-right',
+                render: data => data ? _numberHelper.formatCommaSeperator(data) : 0,
+                orderable: false
+            },
+            {
+                title: "Uncovered Total Hours",
+                data: "uncoveredTotalHours",
+                className: 'dt-right',
+                render: data => data ? _numberHelper.formatCommaSeperator(data) : 0,
+                orderable: false
+            },
+            {
+                title: "Approved Overtime Total Hours",
                 data: "overtimeTotalHours",
                 className: 'dt-right',
                 render: (data) => data ? _numberHelper.formatCommaSeperator(data) : 0,

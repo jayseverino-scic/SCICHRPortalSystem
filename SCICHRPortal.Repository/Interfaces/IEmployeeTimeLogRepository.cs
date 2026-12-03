@@ -14,11 +14,12 @@ namespace SCICHRPortal.Repository.Interfaces
         Task<EmployeeTimeLogEmployeeLookupPage> SearchEmployeesAsync(string term, int page);
         Task<EmployeeTimeLogPage> GetPageAsync(EmployeeTimeLogPageQuery query, CancellationToken cancellationToken = default);
         Task<bool> DeleteAsync(int id);
-        Task<bool> UpdateAsync(EmployeeTimeLog employeeTimeLog);
+        Task<bool> UpdateAsync(EmployeeTimeLog employeeTimeLog, bool replaceRequestMatches = false);
         
         Task<Tuple<IEnumerable<EmployeeTimeLog>, int>> FilterAsync(int pageNumber, int pageSize, string searchKeyword, DateTime? startDate, DateTime? endDate, string? deviceName);
         Task<DuplicateMessage> HasDuplicateName(EmployeeTimeLog employeeTimeLog);
-        Task<(int Imported, int Skipped)> ImportAsync(IReadOnlyList<EmployeeTimeLog> rows, ImportAudit? audit = null);
+        Task<(int Imported, int Skipped)> ImportAsync(IReadOnlyList<EmployeeTimeLog> rows,
+            Func<EmployeeTimeLog, EmployeeTimeLog, bool> completePartial, ImportAudit? audit = null);
         //Task<IEnumerable<EmployeeTimeLog>> GetDailyLogByDeptAsync(int departmentId, DateTime logDate);
         Task<IEnumerable<EmployeeTimeLog>> GetDailyLogByProjectAsync(int departmentId, DateTime logDate);
         Task<IEnumerable<EmployeeTimeLog>> FilterByProjectAndDateRange(DateTime? startDate, DateTime? endDate, string? projectName);

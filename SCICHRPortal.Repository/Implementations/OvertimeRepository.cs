@@ -15,13 +15,7 @@ namespace SCICHRPortal.Repository.Implementations
 
         public async Task<OvertimePage> GetPageAsync(OvertimePageQuery query, CancellationToken cancellationToken)
         {
-            var source = await GetSourceAsync(cancellationToken);
-            var sqlHelper = context.GetService<ISqlGenerationHelper>();
-            // Quote catalog identifiers with the provider before composing the shared read query.
-            var relation = sqlHelper.DelimitIdentifier(source.Name, source.Schema);
-            var columns = string.Join(", ", SourceColumns.Select(sqlHelper.DelimitIdentifier));
-            var sql = $"SELECT {columns} FROM {relation}";
-            var records = context.OvertimeRequests.FromSqlRaw(sql).AsNoTracking();
+            var records = await GetRecordsAsync(cancellationToken);
 
             var total = await records.CountAsync(cancellationToken);
             var filtered = total;
@@ -72,6 +66,29 @@ namespace SCICHRPortal.Repository.Implementations
                 .ToListAsync(cancellationToken);
 
             return new OvertimePage(query.Draw, total, filtered, rows);
+        }
+
+        public async Task<IReadOnlyList<ClaraFormOTRequest>> GetAttendanceRequestsAsync(string[] employeeNumbers,
+            DateOnly from, DateOnly to, CancellationToken cancellationToken)
+        {
+            if (employeeNumbers.Length == 0)
+                return [];
+            var records = await GetRecordsAsync(cancellationToken);
+            return await records.Where(row => row.employee_overtime_summary_employee_hris_id != null &&
+                employeeNumbers.Contains(row.employee_overtime_summary_employee_hris_id.Trim().ToUpper()) &&
+                row.employee_overtime_summary_overtime_date_from <= to &&
+                (row.employee_overtime_summary_overtime_date_to ?? row.employee_overtime_summary_overtime_date_from) >= from)
+                .ToListAsync(cancellationToken);
+        }
+
+        private async Task<IQueryable<ClaraFormOTRequest>> GetRecordsAsync(CancellationToken cancellationToken)
+        {
+            var source = await GetSourceAsync(cancellationToken);
+            var sqlHelper = context.GetService<ISqlGenerationHelper>();
+            // Quote catalog identifiers with the provider before composing the shared read query.
+            var relation = sqlHelper.DelimitIdentifier(source.Name, source.Schema);
+            var columns = string.Join(", ", SourceColumns.Select(sqlHelper.DelimitIdentifier));
+            return context.OvertimeRequests.FromSqlRaw($"SELECT {columns} FROM {relation}").AsNoTracking();
         }
 
         private async Task<SourceRelation> GetSourceAsync(CancellationToken cancellationToken)

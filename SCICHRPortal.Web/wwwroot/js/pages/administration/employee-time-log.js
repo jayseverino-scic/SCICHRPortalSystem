@@ -89,6 +89,7 @@
                 throw new Error('Invalid time log import summary.');
             }
             completionMessage = `Import complete. ${result.imported} imported, ${result.skipped} skipped.`;
+            if (result.requestMatchesPending) completionMessage += ' Attendance request matching is pending.';
             importCompleted = true;
             setStatus(completionMessage);
             if (result.imported > 0) toastr.success(completionMessage);
@@ -445,15 +446,43 @@
             form.find(field === 'employeeId' ? '#employeeNo, #employeeName' : '#' + field).prop('disabled', true);
         }
         $('#time-log-edit-rule').text(TimeLogRecord.isProtected(editingRecord)
-            ? 'Only empty record fields can be filled. OB and an attachment can still be added.' : '');
+            ? 'Only empty record fields can be filled. An attachment can still be added.' : '');
         $('#timeLogComment').val(editingRecord?.comment || '');
-        $('#isOB').prop('checked', !!editingRecord?.isOB).prop('disabled', false);
+        renderAttendanceRequests(editingRecord);
         $('#timeLogAttachment').prop('disabled', !!editingRecord?.attachment);
         const info = $('#time-log-attachment-info').empty();
         if (editingRecord?.attachment) {
             $('<button type="button" class="btn btn-link">').text(editingRecord.attachment.fileName)
                 .on('click', () => downloadAttachment(editingRecord).catch(error => setFormStatus(error.message))).appendTo(info);
         }
+    }
+
+
+    function renderAttendanceRequests(record) {
+        $('#time-log-attendance-requests').prop('hidden', !record);
+        const requests = record?.attendanceRequests ?? [];
+        const status = record?.attendanceRequestsPending === true ? 'External request matching is pending.'
+            : record?.attendanceRequestsPending == null ? 'This time record has not been checked yet.'
+            : requests.length === 0 ? 'No matching requests.' : '';
+        $('#time-log-requests-status').text(status).prop('hidden', !status);
+        const list = $('#time-log-requests-list').empty().prop('hidden', requests.length === 0);
+        for (const request of requests) {
+            const kind = request.kind === 'OfficialBusiness' ? 'Official Business' : request.kind;
+            const period = formatRequestPeriod(request.from, request.to);
+            let detail = `${kind} · ${request.source} · ${request.reference} · ${period}`;
+            if (request.kind === 'Overtime') {
+                if (request.filedHours != null) detail += ` · Filed ${request.filedHours} h`;
+                if (request.approvedHours != null) detail += ` · Approved ${request.approvedHours} h`;
+                if (request.approvedFrom && request.approvedTo)
+                    detail += ` · Approved period ${formatRequestPeriod(request.approvedFrom, request.approvedTo)}`;
+            }
+            $('<li>').text(detail).appendTo(list);
+        }
+    }
+
+    function formatRequestPeriod(from, to) {
+        return [from, to].map(value =>
+            _dateHelper.formatShortLocalDate(value) + ' ' + _dateHelper.formatLocalShortTime(value)).join(' to ');
     }
 
     async function downloadAttachment(record) {
@@ -469,7 +498,7 @@
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
-    async function finishRecordSave() {
+    async function finishRecordSave(requestsPending = false) {
         attachmentRetry = null;
         editingRecord = null;
         $('#employee-time-log-form')[0].reset();
@@ -477,8 +506,9 @@
         setEmployeeChoice(null);
         $('#employee-time-log-modal').modal('hide');
         const refreshed = await refreshCurrentFilter();
-        $('#time-log-page-status').text(refreshed ? 'Time record saved. Adjust filters if it is outside the current view.'
-            : 'Time record saved, but refreshing the grid failed. Try Filter again.');
+        const message = refreshed ? 'Time record saved. Adjust filters if it is outside the current view.'
+            : 'Time record saved, but refreshing the grid failed. Try Filter again.';
+        $('#time-log-page-status').text(message + (requestsPending ? ' Attendance request matching is pending.' : ''));
         toastr.success('Time record saved.');
     }
 
@@ -496,7 +526,7 @@
             });
             if (!response.ok) throw new Error(await responseMessage(response, 'The attachment could not be uploaded.'));
         }
-        await finishRecordSave();
+        await finishRecordSave(current.attendanceRequestsPending === true);
     }
 
     let onFormSubmit = async event => {
@@ -527,7 +557,6 @@
         }
         const values = _formHelper.toJsonString(event.target);
         values.EmployeeId = numberId;
-        values.IsOB = $('#isOB').prop('checked');
         const data = TimeLogRecord.payload(editingRecord, values);
         if (!data.DateIn || (!data.TimeIn && !data.TimeOut) || (data.TimeOut && !values.DateOut)) {
             setFormStatus('Enter Date In and at least one time. Date Out is required for Time Out.');
@@ -551,11 +580,13 @@
             const saved = await response.json();
             if (selectedFile) {
                 attachmentRetry = { id: isAdd ? saved : saved.timeLogId };
-                form.find('.borrow-initial, #isOB').prop('disabled', true);
+                form.find('.borrow-initial').prop('disabled', true);
                 form.find(':submit').text('Retry attachment');
                 await uploadPendingAttachment();
             } else {
-                await finishRecordSave();
+                const pending = isAdd ? response.headers.get('Attendance-Requests-Pending') === 'true'
+                    : saved.attendanceRequestsPending === true;
+                await finishRecordSave(pending);
             }
         } catch (error) {
             setFormStatus(attachmentRetry
@@ -1013,8 +1044,10 @@
                 orderable: true
             },
             {
-                title: "OB", data: "isOB", orderable: false, searchable: false, className: 'dt-center',
-                render: value => '<input type="checkbox" disabled ' + (value ? 'checked' : '') + ' aria-label="OB">'
+                title: "OT", data: "hasOvertimeRequest", orderable: false, searchable: false, className: 'dt-center',
+                render: (matched, type) => type === 'display'
+                    ? '<input type="checkbox" disabled aria-label="Matched overtime request"' + (matched === true ? ' checked' : '') + '>'
+                    : matched
             },
             {
                 title: "Attachment", data: "hasAttachment", orderable: false, searchable: false,
