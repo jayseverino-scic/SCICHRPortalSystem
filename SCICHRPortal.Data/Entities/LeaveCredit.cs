@@ -5,9 +5,9 @@ using System.Text;
 
 namespace SCICHRPortal.Data.Entities
 {
-    public class LeaveCredits : BaseEntity
+    public class LeaveCredit : BaseEntity
     {
-        public int LeaveCreditsId { get; set; }
+        public int LeaveCreditId { get; set; }
         public string? EmployeeNo { get; set; }
         public string? EmployeeName { get; set; }
         public string? Position { get; set; }

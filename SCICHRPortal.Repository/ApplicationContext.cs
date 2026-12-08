@@ -53,6 +53,7 @@ namespace SCICHRPortal.Repository
         public DbSet<EmployeeShiftDevice> EmployeeShiftDevice { get; set; }
         public DbSet<Device> Device { get; set; }
         public DbSet<Project> Project { get; set; }
+        public DbSet<LeaveCredit> LeaveCredits { get; set; }
         // The reserved first key keeps project-wide refresh gates distinct from project/date locks.
         internal const int AttendanceRefreshLockKey = int.MinValue;
 
@@ -145,6 +146,7 @@ namespace SCICHRPortal.Repository
             new EmployeeShiftDeviceMap(modelBuilder.Entity<EmployeeShiftDevice>());
             new DeviceMap(modelBuilder.Entity<Device>());
             new ProjectMap(modelBuilder.Entity<Project>());
+            new LeaveCreditsMap(modelBuilder.Entity<LeaveCredit>());
             ConfigureProjectDataScope(modelBuilder);
             foreach (var entity in modelBuilder.Model.GetEntityTypes())
             {

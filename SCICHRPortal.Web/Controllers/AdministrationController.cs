@@ -156,5 +156,10 @@ namespace SCICHRPortal.Web.Controllers
             ViewBag.SystemSelected = "Administration";
             return View();
         }
+        public IActionResult LeaveCredit()
+        {
+            ViewBag.SystemSelected = "Administration";
+            return View();
+        }
     }
 }

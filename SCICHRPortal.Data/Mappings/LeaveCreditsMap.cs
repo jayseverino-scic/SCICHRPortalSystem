@@ -5,9 +5,9 @@ namespace SCICHRPortal.Data.Mappings
 {
     public class LeaveCreditsMap
     {
-        public LeaveCreditsMap(EntityTypeBuilder<LeaveCredits> entityBuilder)
+        public LeaveCreditsMap(EntityTypeBuilder<LeaveCredit> entityBuilder)
         {
-            entityBuilder.HasKey(e => e.LeaveCreditsId);
+            entityBuilder.HasKey(e => e.LeaveCreditId);
             entityBuilder.Property(e => e.EmployeeNo).IsRequired().HasMaxLength(50);
             entityBuilder.Property(e => e.EmployeeName).IsRequired().HasMaxLength(100);
             entityBuilder.Property(e => e.Position).IsRequired().HasMaxLength(100);

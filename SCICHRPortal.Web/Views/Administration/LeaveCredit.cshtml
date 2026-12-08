@@ -1,0 +1,154 @@
+﻿@model SCICHRPortal.Web.Models.ViewModels.Administration.LeaveCreditViewModel
+@{
+    ViewData["Title"] = "SCIC Web Portal System";
+    Layout = "~/Views/Shared/_Layout.cshtml";
+}
+@section Styles {
+    <link rel="stylesheet" href="https://maxcdn.bootstrapcdn.com/bootstrap/3.3.5/css/bootstrap.min.css">
+    <link href="~/lib/toastr.js/toastr.min.css" rel="stylesheet" asp-append-version="true" />
+    <link href="~/lib/select2/css/select2.min.css" rel="stylesheet" asp-append-version="true" />
+    <link href="~/lib/select2-bootstrap-theme/select2-bootstrap.css" rel="stylesheet" />
+    <link href="~/lib/datatables/css/jquery.dataTables.css" rel="stylesheet" />
+    <link href="~/lib/datatables/css/dataTables.bootstrap4.css" rel="stylesheet" />
+    <link href="~/lib/datatables.net-select-dt/select.dataTables.css" rel="stylesheet" />
+    <link href="~/lib/datatables-buttons/buttons.dataTables.min.css" rel="stylesheet" />
+    <link href="https://cdn.datatables.net/buttons/2.2.3/css/buttons.dataTables.min.css" rel="stylesheet" />
+    <link href="https://cdn.jsdelivr.net/gh/gitbrent/bootstrap4-toggle@3.6.1/css/bootstrap4-toggle.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="~/css/pages/admin/side-bar.css" asp-append-version="true" />
+    <link href="~/css/pages/grading/grading.css" rel="stylesheet" />
+    <link rel="stylesheet" href="~/css/pages/admin/masterdata.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/pages/admin/leave.css" asp-append-version="true" />
+    <link href="https://fonts.googleapis.com/css?family=Inter&display=swap" rel="stylesheet" />
+
+}
+<div class="modal" id="leave-credit-modal" tabindex="-1" role="dialog" aria-labelledby="addModalLabel" aria-hidden="true" data-backdrop="static" data-keyboard="false">
+    <div class="modal-dialog modal-dialog-centered" role="document">
+        <div class="modal-content">
+            <form id="leave-credit-form" novalidate>
+                <div class="form-content">
+                    <div class="modal-header">
+                        <h4 class="modal-title" id="addModalLabel">Leave Form</h4>
+                    </div>
+                    <div class="modal-body">
+                        <div class="row">
+                            <div class="row col-md-12 mx-auto" align="center">
+                                <input name="leaveCreditId" id="LeaveCreditId" hidden type="number" value=0 class="form-control">
+                                <div class="col-md-12 mr-auto row">
+                                    <div class="form-group col-md-12">
+                                        <label asp-for="EmployeeNo" class="col-form-label">Employee No</label>
+                                        <input type="text" asp-for="EmployeeNo" class="form-control">
+                                        <span asp-validation-for="EmployeeNo" class="text-danger"></span>
+                                    </div>
+                                    <div class="form-group col-md-12">
+                                        <label asp-for="EmployeeName" class="col-form-label">Employee Name</label>
+                                        <input type="text" asp-for="EmployeeName" class="form-control">
+                                        <span asp-validation-for="EmployeeName" class="text-danger"></span>
+                                    </div>
+                                    <div class="form-group col-md-12">
+                                        <label asp-for="Position" class="col-form-label">Position</label>
+                                        <input type="text" asp-for="Position" class="form-control">
+                                        <span asp-validation-for="Position" class="text-danger"></span>
+                                    </div>
+                                    <div class="form-group col-md-12">
+                                        <label asp-for="Rank" class="col-form-label">Rank</label>
+                                        <input type="text" asp-for="Rank" class="form-control">
+                                        <span asp-validation-for="Rank" class="text-danger"></span>
+                                    </div>
+                                    <div class="form-group col-md-12">
+                                        <label asp-for="Status" class="col-form-label">Status</label>
+                                        <input type="text" asp-for="Status" class="form-control">
+                                        <span asp-validation-for="Status" class="text-danger"></span>
+                                    </div>
+                                    <div class="form-group col-md-12">
+                                        <label asp-for="DateHired" class="col-form-label">Date Hired</label>
+                                        <input type="date" asp-for="DateHired" class="form-control">
+                                        <span asp-validation-for="DateHired" class="text-danger"></span>
+                                    </div>
+                                    <div class="form-group col-md-12">
+                                        <label asp-for="LengthOfService" class="col-form-label">Length of Service</label>
+                                        <input type="text" asp-for="LengthOfService" class="form-control">
+                                        <span asp-validation-for="LengthOfService" class="text-danger"></span>
+                                    </div>
+                                    <div class="form-group col-md-12">
+                                        <label asp-for="AvailableYearlyVLBalance" class="col-form-label">Available Yearly VL Balance</label>
+                                        <input type="text" asp-for="AvailableYearlyVLBalance" class="form-control">
+                                        <span asp-validation-for="AvailableYearlyVLBalance" class="text-danger"></span>
+                                    </div>
+                                    <div class="form-group col-md-12">
+                                        <label asp-for="VLUsed" class="col-form-label">VL Used</label>
+                                        <input type="text" asp-for="VLUsed" class="form-control">
+                                        <span asp-validation-for="VLUsed" class="text-danger"></span>
+                                    </div>
+                                    <div class="form-group col-md-12">
+                                        <label asp-for="VLBalance" class="col-form-label">VL Balance</label>
+                                        <input type="text" asp-for="VLBalance" class="form-control">
+                                        <span asp-validation-for="VLBalance" class="text-danger"></span>
+                                    </div>
+                                    <div class="form-group col-md-12">
+                                        <label asp-for="AvailableYearlySLBalance" class="col-form-label">Available Yearly SL Balance</label>
+                                        <input type="text" asp-for="AvailableYearlySLBalance" class="form-control">
+                                        <span asp-validation-for="AvailableYearlySLBalance" class="text-danger"></span>
+                                    </div>
+                                    <div class="form-group col-md-12">
+                                        <label asp-for="SLUsed" class="col-form-label">SL Used</label>
+                                        <input type="text" asp-for="SLUsed" class="form-control">
+                                        <span asp-validation-for="SLUsed" class="text-danger"></span>
+                                    </div>
+                                    <div class="form-group col-md-12">
+                                        <label asp-for="SLBalance" class="col-form-label">SL Balance</label>
+                                        <input type="text" asp-for="SLBalance" class="form-control">
+                                        <span asp-validation-for="SLBalance" class="text-danger"></span>
+                                    </div>
+                                    <div class="form-group col-md-12">
+                                        <label asp-for="Remarks" class="col-form-label">Remarks</label>
+                                        <input type="text" asp-for="Remarks" class="form-control">
+                                        <span asp-validation-for="Remarks" class="text-danger"></span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+
+                <div class="modal-footer register-footer">
+                    <button type="button" data-bs-dismiss="modal" class="btn btn-secondary cancel-button save-button">Cancel</button>
+                    <button type="submit" id="leave-modal-btn" class="btn btn btn-primary save-button">Add</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<div id="content-container" class="row">
+    <div class="container col-md-12">
+        <div class="left-header-container">
+            <img class="icon" src="/images/administration/leaverequest.png">
+            <h1 class="title">Leave Credits</h1>
+        </div>
+        <button class="btn btn-primary add-new-btn" id="add-button">Add new</button>
+        <table id="leave-credit-grid" class="display stripe" cellspacing="0" width="100%">
+        </table>
+    </div>
+</div>
+
+
+@section Scripts {
+    @{
+        await Html.RenderPartialAsync("_ValidationScriptsPartial");
+    }
+    <script src="~/lib/toastr.js/toastr.min.js"></script>
+    <script src="~/lib/moment.js/moment.min.js"></script>
+    <script src="~/lib/select2/js/select2.min.js"></script>
+    <script src="~/lib/printThis/printThis.min.js"></script>
+    <script src="~/lib/handlebars.js/handlebars.min.js"></script>
+    <script src="~/lib/datatables/js/jquery.dataTables.js"></script>
+    <script src="~/lib/datatables/js/dataTables.bootstrap4.js"></script>
+    <script src="~/lib/datatables.net-select-dt/select.dataTables.js"></script>
+    <script src="~/lib/datatables.net-select-dt/dataTables.buttons.min.js"></script>
+    <script src="~/lib/datatables-buttons/dataTables.buttons.min.js"></script>
+    <script src="~/lib/datatables-colvis/js/dataTables.colVis.min.js"></script>
+    <script src="~/lib/datatables-buttons/js/buttons.colVis.min.js"></script>
+    <script src="~/js/helpers/token-helper.js"></script>
+    <script src="~/js/pages/administration/leave-credit.js" asp-append-version="true"></script>
+}

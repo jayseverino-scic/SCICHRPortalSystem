@@ -840,6 +840,90 @@ namespace SCICHRPortal.Repository.Migrations
                         });
                 });
 
+            modelBuilder.Entity("SCICHRPortal.Data.Entities.LeaveCredit", b =>
+                {
+                    b.Property<int>("LeaveCreditId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("LeaveCreditId"));
+
+                    b.Property<double>("AvailableYearlySLBalance")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("AvailableYearlyVLBalance")
+                        .HasColumnType("double precision");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<DateOnly>("DateHired")
+                        .HasColumnType("date");
+
+                    b.Property<bool>("Deleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("EmployeeName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("EmployeeNo")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<double>("LengthOfService")
+                        .HasColumnType("double precision");
+
+                    b.Property<string>("Position")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Rank")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("Remarks")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<double>("SLBalance")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("SLUsed")
+                        .HasColumnType("double precision");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text");
+
+                    b.Property<double>("VLBalance")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("VLUsed")
+                        .HasColumnType("double precision");
+
+                    b.HasKey("LeaveCreditId");
+
+                    b.ToTable("LeaveCredits");
+                });
+
             modelBuilder.Entity("SCICHRPortal.Data.Entities.LeaveRequest", b =>
                 {
                     b.Property<int>("LeaveRequestId")
