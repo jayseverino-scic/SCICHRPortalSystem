@@ -127,6 +127,35 @@
                     render: data => dateHelper.formatShortLocalDate(data)
                 },
                 {
+                    title: 'Length of Service', data: 'lengthOfService', className: 'noVis dt-center',
+                    render: data => _numberHelper.formatCommaSeperator(data)
+                },
+                {
+                    title: 'Available Yearly VL Bal.', data: 'availableYearlyVlBalance', className: 'noVis dt-center',
+                    render: data => _numberHelper.formatCommaSeperator(data)
+                },
+                {
+                    title: 'VL Used', data: 'vlUsed', className: 'noVis dt-center',
+                    render: data => _numberHelper.formatCommaSeperator(data)
+                },
+                {
+                    title: 'VL Balance', data: 'vlBalance', className: 'noVis dt-center',
+                    render: data => _numberHelper.formatCommaSeperator(data)
+                },
+                {
+                    title: 'Available Yearly SL Bal.', data: 'availableYearlySlBalance', className: 'noVis dt-center',
+                    render: data => _numberHelper.formatCommaSeperator(data)
+                },
+                {
+                    title: 'SL Used', data: 'slUsed', className: 'noVis dt-center',
+                    render: data => _numberHelper.formatCommaSeperator(data)
+                },
+                {
+                    title: 'SL Balance', data: 'slBalance', className: 'noVis dt-center',
+                    render: data => _numberHelper.formatCommaSeperator(data)
+                },
+                textColumn('Remarks', 'remarks'),
+                {
                     data: 'leaveCreditId', width: '3em', className: 'noVis dt-center',
                     render: (data, type) => type === 'display'
                         ? `<a href="#" class="m-1 icon-edit" data-id="${Number(data)}"><i class="fas fa-edit"></i></a>` +
