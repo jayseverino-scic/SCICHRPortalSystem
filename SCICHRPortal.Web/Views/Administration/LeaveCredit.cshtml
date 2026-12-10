@@ -126,7 +126,24 @@
             <img class="icon" src="/images/administration/leaverequest.png">
             <h1 class="title">Leave Credits</h1>
         </div>
-        <button class="btn btn-primary add-new-btn" id="add-button">Add new</button>
+        <section class="leave-credit-page" aria-labelledby="leave-credit-heading">
+            <div class="tab-content">
+                <div class="tab-pane active" id="portal-records-panel" role="tabpanel" aria-labelledby="portal-records-tab">
+                    <fieldset class="leave-credit-section leave-credit-page-actions" aria-labelledby="leave-credit-actions-title">
+                        <button class="btn btn-primary add-new-btn" id="add-button">Add new</button>
+                        <button type="button" class="btn btn-primary" id="leave-credit-import">Upload Excel</button>
+                        <button type="button" class="btn btn-primary" id="leave-credit-template">Download Template</button>
+                    </fieldset>
+                    <div id="leave-credit-page-status" role="status" aria-live="polite"></div>
+                    <button type="button" class="btn btn-default" id="leave-credit-retry" hidden>Retry loading records</button>
+                    <div class="leave-credit-table-wrapper">
+                        <table id="leave-credit-grid" class="display stripe" cellspacing="0" width="100%">
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </section>
+        @* <button class="btn btn-primary add-new-btn" id="add-button">Add new</button> *@
         <table id="leave-credit-grid" class="display stripe" cellspacing="0" width="100%">
         </table>
     </div>
